@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>台北捷運生存模擬器 | 地獄盲測版</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+    body {
+      font-family: 'Noto Sans TC', sans-serif;
+      background-color: #0b0f19;
+      color: #f1f5f9;
+      user-select: none;
+    }
+    .mrt-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .mrt-scroll::-webkit-scrollbar-track { background: #1e293b; }
+    .mrt-scroll::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+    @keyframes trainShake {
+      0%, 100% { transform: translateY(0px); }
+      25% { transform: translateY(-1.5px); }
+      75% { transform: translateY(1.5px); }
+    }
+    .train-running { animation: trainShake 0.45s infinite ease-in-out; }
+    @keyframes floatPop {
+      0% { opacity: 1; transform: translateY(0) scale(1); }
+      100% { opacity: 0; transform: translateY(-32px) scale(1.15); }
+    }
+    .float-pop { animation: floatPop 1.1s forwards ease-out; }
+    @keyframes pulseRed {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5); }
+      50% { box-shadow: 0 0 18px 4px rgba(239, 68, 68, 0.35); }
+    }
+    .danger-glow { animation: pulseRed 1.5s infinite; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-slate-900/95 border-b border-slate-800 sticky top-0 z-30 backdrop-blur">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 via-emerald-500 to-rose-600 flex items-center justify-center font-black text-white text-lg shadow-lg">
+          北捷
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-black text-lg tracking-wide text-white">台北捷運生存模擬器</h1>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-rose-600/20 text-rose-400 border border-rose-500/40">地獄盲測版</span>
+          </div>
+          <p class="text-xs text-slate-400">初始 0 點耐力｜無提示偽裝選項｜雙倍扣分懲罰</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <!-- 音效開關 -->
+        <button id="soundToggle" onclick="toggleSound()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 border border-slate-700 transition">
+          🔊 音效：開
+        </button>
+        <!-- 金幣顯示 -->
+        <div class="flex items-center gap-2 bg-amber-500/10 border border-amber-500/30 px-3.5 py-1.5 rounded-xl">
+          <span class="text-amber-400 text-base">🪙</span>
+          <span class="text-xs text-amber-200/80">悠遊金幣</span>
+          <span id="coinDisplay" class="font-black text-amber-400 text-base">0</span>
+        </div>
+        <!-- 轉蛋倉庫按鈕 -->
+        <button onclick="openGachaModal()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black text-xs shadow-lg shadow-orange-950/50 transition flex items-center gap-1.5">
+          <span>🎰 通勤神器轉蛋</span>
+          <span id="ownedCountBadge" class="bg-slate-950/30 text-white px-1.5 py-0.5 rounded text-[10px]">0/18</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主內容區 -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
+
+    <!-- ==================== 畫面 1：路線規劃與裝備設定 ==================== -->
+    <section id="setupScreen" class="space-y-6">
+      <!-- 規則警告橫幅 -->
+      <div class="bg-gradient-to-r from-rose-950/70 via-slate-900 to-slate-900 border border-rose-800/50 rounded-2xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 text-rose-400 font-bold text-sm">
+            <span>⚠️ 地獄生存規則說明</span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            出發時耐力為 <strong class="text-white">0 點</strong>（途中最低可透支至 <strong class="text-rose-400">-5 點</strong>，低於 -5 點立即精神崩潰淘汰；抵達終點時必須 <strong class="text-emerald-400">&gt; 0 點</strong> 才算生存）。
+            每題 4 個選項皆經過偽裝且無明顯提示，<strong class="text-amber-300">僅 1 個符合台北老司機潛規則（+2~+3 點）</strong>，其餘皆為直覺陷阱（<strong class="text-rose-400">扣 2~6 點</strong>）。
+          </p>
+        </div>
+        <div class="shrink-0 flex gap-2">
+          <button onclick="pickRandomRoute(false)" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-200 transition">
+            🎲 隨機短程
+          </button>
+          <button onclick="pickRandomRoute(true)" class="px-3 py-2 rounded-xl bg-rose-900/50 hover:bg-rose-800/60 border border-rose-600/50 text-xs font-bold text-rose-200 transition">
+            🔥 隨機地獄長途
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- 左側：起訖站選擇 -->
+        <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <h2 class="font-bold text-base text-white flex items-center gap-2">
+              <span>🚇 選擇乘車區間</span>
+            </h2>
+            <span class="text-xs text-slate-400">支援五條主線自動轉乘計算</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <!-- 起點站 -->
+            <div class="space-y-2 bg-slate-950/60 p-3.5 rounded-xl border border-slate-800">
+              <label class="text-xs font-bold text-emerald-400 block">起點站 (進站刷卡)</label>
+              <select id="startLineSelect" onchange="populateStations('start')" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"></select>
+              <select id="startStationSelect" onchange="updateRoutePreview()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm font-bold text-white focus:outline-none focus:border-emerald-500"></select>
+            </div>
+
+            <!-- 終點站 -->
+            <div class="space-y-2 bg-slate-950/60 p-3.5 rounded-xl border border-slate-800">
+              <label class="text-xs font-bold text-rose-400 block">終點站 (出站目標)</label>
+              <select id="endLineSelect" onchange="populateStations('end')" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500"></select>
+              <select id="endStationSelect" onchange="updateRoutePreview()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm font-bold text-white focus:outline-none focus:border-rose-500"></select>
+            </div>
+          </div>
+
+          <!-- 路線與動態獎勵預覽 -->
+          <div id="routePreviewBox" class="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+            <!-- JS 動態填入 -->
+          </div>
+
+          <button id="startTripBtn" onclick="startJourney()" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-base shadow-lg shadow-emerald-950/50 transition tracking-wide">
+            嗶卡進站，開始通勤挑戰
+          </button>
+        </div>
+
+        <!-- 右側：隨身裝備欄 (最多裝備 3 件) -->
+        <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between space-y-4">
+          <div class="space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h2 class="font-bold text-base text-white">🎒 隨身通勤裝備 (最多 3 件)</h2>
+              <span id="equippedCountText" class="text-xs font-bold text-amber-400">已裝備 0 / 3</span>
+            </div>
+            <p class="text-xs text-slate-400">透過右上角「通勤神器轉蛋」獲得道具，點擊下方已擁有道具即可裝備或卸下。</p>
+
+            <!-- 已裝備槽位 -->
+            <div id="equippedSlots" class="grid grid-cols-3 gap-2"></div>
+
+            <!-- 道具背包清單 -->
+            <div class="pt-2">
+              <div class="text-xs font-bold text-slate-300 mb-2">我的道具庫：</div>
+              <div id="inventoryList" class="max-h-56 overflow-y-auto mrt-scroll space-y-2 pr-1"></div>
+            </div>
+          </div>
+
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3 text-xs text-slate-400">
+            💡 <strong class="text-slate-200">生存提示：</strong>在北捷，「不要多管閒事、不要擋路、不要製造聲音、善用車門兩側與轉乘動線」往往比熱心雞婆更能活到終點。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 畫面 2：捷運搭乘進行中 ==================== -->
+    <section id="journeyScreen" class="hidden space-y-5">
+      <!-- 頂部狀態儀表板 -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <!-- 當前站點資訊 -->
+          <div class="flex items-center gap-3">
+            <div id="currentLineBadge" class="px-3 py-1.5 rounded-lg font-black text-xs text-white bg-blue-600 shadow">
+              板南線 BL
+            </div>
+            <div>
+              <div class="text-xs text-slate-400">目前行經車站 (<span id="stepProgressText">1 / 10</span>)</div>
+              <div class="flex items-center gap-2">
+                <span id="currentStationName" class="text-xl font-black text-white">台北車站</span>
+                <span id="transferTag" class="hidden text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">轉乘站</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 耐力值與動態上限 -->
+          <div class="flex items-center gap-4 bg-slate-950 px-4 py-2.5 rounded-xl border border-slate-800 relative">
+            <div>
+              <div class="text-[11px] text-slate-400 flex items-center gap-1.5">
+                <span>精神耐力值</span>
+                <span class="text-slate-500">|</span>
+                <span class="text-rose-400 font-bold">崩潰線: -5</span>
+              </div>
+              <div class="flex items-baseline gap-1.5">
+                <span id="hpValueText" class="text-2xl font-black text-white">0</span>
+                <span class="text-xs text-slate-400">/ 上限 <span id="maxHpText" class="font-bold text-emerald-400">10</span></span>
+              </div>
+            </div>
+            <!-- 浮動加減分提示容器 -->
+            <div id="hpPopContainer" class="absolute -top-3 right-3 pointer-events-none"></div>
+          </div>
+        </div>
+
+        <!-- 耐力進度條 (-5 到 maxHp) -->
+        <div class="space-y-1">
+          <div class="w-full h-3 bg-slate-950 rounded-full overflow-hidden border border-slate-800 relative flex">
+            <!-- 負債區 (-5 ~ 0) -->
+            <div id="negBarWrapper" class="h-full bg-rose-950/60 border-r border-slate-600 relative" style="width: 33.33%;">
+              <div id="negHpBar" class="h-full bg-rose-500 transition-all duration-300 ml-auto" style="width: 0%;"></div>
+            </div>
+            <!-- 正值區 (0 ~ maxHp) -->
+            <div id="posBarWrapper" class="h-full bg-slate-900 relative" style="width: 66.67%;">
+              <div id="posHpBar" class="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-300" style="width: 0%;"></div>
+            </div>
+          </div>
+          <div class="flex justify-between text-[10px] text-slate-500 font-mono">
+            <span>-5 (精神崩潰)</span>
+            <span class="text-slate-300 font-bold">0 (及格底線)</span>
+            <span id="maxHpLabel" class="text-emerald-400">+10 (SSS 滿點)</span>
+          </div>
+        </div>
+
+        <!-- 路線迷你進度點 -->
+        <div id="stationDotsTrack" class="flex items-center gap-1.5 overflow-x-auto mrt-scroll pb-1"></div>
+      </div>
+
+      <!-- 裝備列與主動技能列 -->
+      <div id="activeItemsBar" class="flex flex-wrap items-center gap-2"></div>
+
+      <!-- 事件主卡片 -->
+      <div id="eventCard" class="bg-slate-900 border border-slate-700/80 rounded-2xl p-6 shadow-2xl space-y-5 relative overflow-hidden">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span id="eventTypeBadge" class="px-2.5 py-1 rounded-md text-xs font-black bg-slate-800 text-slate-300 border border-slate-700">
+              日常觀察
+            </span>
+            <span id="eventIdTag" class="text-xs text-slate-500 font-mono">#001</span>
+          </div>
+          <span class="text-xs text-slate-400 train-running">🚃 列車行駛中... 請憑直覺選擇應對方式</span>
+        </div>
+
+        <!-- 事件情境描述 -->
+        <div class="space-y-2">
+          <h3 id="eventTitle" class="text-xl font-black text-white leading-snug">事件標題</h3>
+          <p id="eventDesc" class="text-sm sm:text-base text-slate-300 leading-relaxed bg-slate-950/70 p-4 rounded-xl border border-slate-800/80">
+            事件詳細描述...
+          </p>
+        </div>
+
+        <!-- 4 選 1 選項區 (無明顯提示) -->
+        <div id="optionsContainer" class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+          <!-- 動態產生 4 個按鈕 -->
+        </div>
+
+        <!-- 選擇後的結果反饋區 -->
+        <div id="outcomePanel" class="hidden rounded-xl p-4 border space-y-3 transition-all">
+          <div class="flex items-start justify-between gap-3">
+            <div class="space-y-1">
+              <div id="outcomeHeader" class="font-black text-base">結果標題</div>
+              <p id="outcomeText" class="text-sm text-slate-200 leading-relaxed"></p>
+              <p id="itemTriggerLog" class="text-xs text-amber-300 font-medium hidden"></p>
+            </div>
+            <div id="outcomeDeltaBadge" class="px-3 py-1.5 rounded-lg font-black text-lg shrink-0">
+              +2
+            </div>
+          </div>
+          <div class="flex justify-end">
+            <button id="nextStationBtn" onclick="proceedNextStep()" class="px-6 py-2.5 rounded-xl bg-white text-slate-950 hover:bg-slate-200 font-black text-sm shadow transition">
+              前往下一站 ➔
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 畫面 3：結算畫面 ==================== -->
+    <section id="resultScreen" class="hidden max-w-2xl mx-auto">
+      <div class="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 text-center space-y-6 shadow-2xl">
+        <div id="resultStatusTag" class="inline-block px-3 py-1 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+          順利出站
+        </div>
+
+        <div class="space-y-1">
+          <div id="resultRank" class="text-6xl sm:text-7xl font-black tracking-tighter text-transparent bg-clip-text bg-gradient-to-b from-amber-200 via-amber-400 to-orange-600">
+            SSS
+          </div>
+          <h2 id="resultTitle" class="text-xl font-black text-white">純正天龍國捷運之神</h2>
+          <p id="resultSubtitle" class="text-xs text-slate-400">從 台北車站 到 市政府 (共 6 站)</p>
+        </div>
+
+        <!-- 數據統計格 -->
+        <div class="grid grid-cols-3 gap-3 bg-slate-950 p-4 rounded-2xl border border-slate-800">
+          <div>
+            <div class="text-[11px] text-slate-400">最終耐力 / 上限</div>
+            <div id="resultHpSummary" class="text-lg font-black text-white mt-0.5">10 / 10</div>
+          </div>
+          <div>
+            <div class="text-[11px] text-slate-400">距離滿血差距</div>
+            <div id="resultDiffSummary" class="text-lg font-black text-cyan-400 mt-0.5">0 點</div>
+          </div>
+          <div>
+            <div class="text-[11px] text-slate-400">獲得悠遊金幣</div>
+            <div id="resultCoinsEarned" class="text-lg font-black text-amber-400 mt-0.5">+1 🪙</div>
+          </div>
+        </div>
+
+        <!-- 獎勵計算明細 -->
+        <div id="rewardBreakdownBox" class="text-left bg-slate-950/70 border border-slate-800 rounded-xl p-4 text-xs text-slate-300 space-y-1"></div>
+
+        <!-- 旅程回顧紀錄 -->
+        <div class="text-left space-y-2">
+          <div class="text-xs font-bold text-slate-400">本次通勤關鍵紀錄：</div>
+          <div id="journeyLogList" class="max-h-44 overflow-y-auto mrt-scroll space-y-1.5 pr-1 text-xs"></div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-3 pt-2">
+          <button onclick="resetToSetup()" class="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm transition">
+            再次搭乘捷運
+          </button>
+          <button onclick="openGachaModal()" class="flex-1 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm transition">
+            🎰 前往抽通勤神器
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== 轉蛋機彈窗 ==================== -->
+  <div id="gachaModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-2xl w-full p-6 space-y-5 shadow-2xl max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <h3 class="text-lg font-black text-white flex items-center gap-2">
+            <span>🎰 台北通勤神器轉蛋機</span>
+            <span class="text-xs font-normal text-amber-400">(1 枚金幣 / 抽)</span>
+          </h3>
+          <p class="text-xs text-slate-400">道具可被動減傷、反轉失誤，或主動回血！重複抽到將退還 0.5 枚金幣（集滿兩次退 1 枚）。</p>
+        </div>
+        <button onclick="closeGachaModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold">✕</button>
+      </div>
+
+      <!-- 轉蛋操作與結果顯示 -->
+      <div class="bg-slate-950 border border-slate-800 rounded-2xl p-5 text-center space-y-3">
+        <div id="gachaResultDisplay" class="min-h-[84px] flex flex-col items-center justify-center">
+          <p class="text-sm text-slate-400">目前持有 <strong id="modalCoinCount" class="text-amber-400">0</strong> 枚悠遊金幣</p>
+          <p class="text-xs text-slate-500 mt-1">通關獲得 S / SS / SSS 評價即可賺取金幣</p>
+        </div>
+        <button id="pullGachaBtn" onclick="pullGacha()" class="px-8 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black text-sm shadow-lg transition">
+          投入 1 枚金幣抽取神器
+        </button>
+      </div>
+
+      <!-- 全圖鑑一覽 -->
+      <div class="flex-1 overflow-y-auto mrt-scroll pr-1">
+        <div class="text-xs font-bold text-slate-400 mb-2">全 18 種通勤神器圖鑑：</div>
+        <div id="gachaCatalogGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+// ============================================================================
+// 1. 台北捷運路網資料與 BFS 最短路徑演算法
+// ============================================================================
+const MRT_LINES = {
+  BL: {
+    name: '板南線 (藍線)',
+    short: 'BL',
+    color: '#0070bd',
+    stations: ['頂埔','永寧','土城','海山','亞東醫院','府中','板橋','新埔','江子翠','龍山寺','西門','台北車站','善導寺','忠孝新生','忠孝復興','忠孝敦化','國父紀念館','市政府','永春','後山埤','昆陽','南港','南港展覽館']
+  },
+  R: {
+    name: '淡水信義線 (紅線)',
+    short: 'R',
+    color: '#e3002c',
+    stations: ['淡水','紅樹林','竹圍','關渡','忠義','復興崗','北投','奇岩','唭哩岸','石牌','明德','芝山','士林','劍潭','圓山','民權西路','雙連','中山','台北車站','台大醫院','中正紀念堂','東門','大安森林公園','大安','信義安和','台北101/世貿','象山']
+  },
+  G: {
+    name: '松山新店線 (綠線)',
+    short: 'G',
+    color: '#008659',
+    stations: ['新店','新店區公所','七張','大坪林','景美','萬隆','公館','台電大樓','古亭','中正紀念堂','小南門','西門','北門','中山','松江南京','南京復興','台北小巨蛋','南京三民','松山']
+  },
+  O: {
+    name: '中和新蘆線 (橘線)',
+    short: 'O',
+    color: '#f8b61c',
+    stations: ['南勢角','景安','永安市場','頂溪','古亭','東門','忠孝新生','松江南京','行天宮','中山國小','民權西路','大橋頭','台北橋','菜寮','三重','先嗇宮','頭前庄','新莊','輔大','丹鳳','迴龍']
+  },
+  BR: {
+    name: '文湖線 (棕線)',
+    short: 'BR',
+    color: '#c48c31',
+    stations: ['動物園','木柵','萬芳社區','萬芳醫院','辛亥','麟光','六張犁','科技大樓','大安','忠孝復興','南京復興','中山國中','松山機場','大直','劍南路','西湖','港墘','文德','內湖','大湖公園','葫洲','東湖','南港軟體園區','南港展覽館']
+  }
+};
+
+// 建立無向圖進行 BFS 尋路
+function buildMrtGraph() {
+  const adj = {};
+  const stationLines = {};
+  for (const [lineCode, lineData] of Object.entries(MRT_LINES)) {
+    lineData.stations.forEach((st, idx) => {
+      if (!adj[st]) adj[st] = [];
+      if (!stationLines[st]) stationLines[st] = [];
+      if (!stationLines[st].includes(lineCode)) stationLines[st].push(lineCode);
+      if (idx > 0) {
+        const prev = lineData.stations[idx - 1];
+        adj[st].push({ node: prev, line: lineCode });
+        adj[prev].push({ node: st, line: lineCode });
+      }
+    });
+  }
+  return { adj, stationLines };
+}
+
+const { adj: MRT_ADJ, stationLines: STATION_LINES } = buildMrtGraph();
+
+function findShortestPath(start, end) {
+  if (start === end) return [{ station: start, line: STATION_LINES[start][0], isTransfer: false }];
+  const queue = [[{ station: start, line: null }]];
+  const visited = new Set([start]);
+
+  while (queue.length > 0) {
+    const path = queue.shift();
+    const curr = path[path.length - 1].station;
+    if (curr === end) {
+      // 補齊第一站路線與標記轉乘
+      if (path.length > 1) path[0].line = path[1].line;
+      for (let i = 1; i < path.length; i++) {
+        path[i].isTransfer = (i > 1 && path[i].line !== path[i - 1].line);
+      }
+      return path;
+    }
+    for (const edge of (MRT_ADJ[curr] || [])) {
+      if (!visited.has(edge.node)) {
+        visited.add(edge.node);
+        queue.push([...path, { station: edge.node, line: edge.line }]);
+      }
+    }
+  }
+  return [];
+}
+
+// ============================================================================
+// 2. 100 則高難度、選項無明顯提示的北捷事件庫 (75 日常 + 25 重大)
+// 設計原則：每題 4 個選項長度接近、語氣自然且看似都有道理，無系統提示字眼。
+// 僅 correctIndex (0) 為符合北捷真實潛規則/最佳解 (+2~+3)，其餘 3 個為直覺陷阱 (-2~-6)。
+// 渲染時會進行隨機洗牌。
+// ============================================================================
+const RAW_EVENTS = [
+  // --- 75 則日常觀察與北捷潛規則 ---
+  {
+    type: 'minor',
+    title: '早高峰電扶梯左側的微妙氛圍',
+    desc: '上午 8:25 的忠孝復興站轉乘電扶梯，右側已排滿站立乘客，左側空出通道但後方暫時沒人走上來，你剛踏上電扶梯。',
+    options: [
+      { text: '直接靠右側排隊隊伍後方站定，即使多等幾秒也不站左側', delta: 2, feedback: '老司機鐵則！北捷雖宣導兩側皆可站立，但尖峰時段站左側幾乎必遭後方趕時間通勤族的眼神凌遲與借過連發。' },
+      { text: '趁左側沒人直接站上去，並扶好扶手準備隨時讓人', delta: -4, feedback: '不到三秒後方就衝來三位狂奔轉乘的上班族，你在眾目睽睽下尷尬側身擠進右排，精神壓力暴增！' },
+      { text: '走上左側後不疾不徐地向上步行，維持一般散步速度', delta: -2, feedback: '在台北早高峰的電扶梯左側用散步速度走，比站著不動更容易引來後方急躁的嘖嘖聲。' },
+      { text: '站在電扶梯入口處觀察五秒，等左側有人走再決定站哪邊', delta: -4, feedback: '停在電扶梯入口猶豫直接堵死後方人流，瞬間被後面的人推擠並碎念「不要擋在入口」。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '車門開啟瞬間的月台攻防',
+    desc: '列車停靠西門站，車門即將打開。你站在車廂正中央，需要下車，而月台門兩側已經擠滿準備衝進來的學生。',
+    options: [
+      { text: '門開前微側身並低聲說借過，順著下車人流中心線往外走', delta: 2, feedback: '精準卡位！沿著車門中線穩定移動，既不會被兩側準備上車的人夾擊，也不會發生碰撞。' },
+      { text: '等月台兩側準備上車的人先讓開一條路，再邁步走出車廂', delta: -4, feedback: '西門站的學生群根本不會主動讓路，你一猶豫就被湧入的人潮頂回車廂深處，差點沒下成車！' },
+      { text: '雙手護在胸前並加快腳步，趕在月台第一排動身前衝出去', delta: -2, feedback: '你衝太快直接撞上同樣急著下車的阿伯，兩人背包勾在一起差點雙雙跌倒。' },
+      { text: '往車門最右側邊緣靠過去，貼著門框縫隙側身鑽出車廂', delta: -4, feedback: '門框兩側正是月台排隊第一排的站位，你一貼過去立刻與排頭面對面卡死。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '博愛座旁的空位抉擇',
+    desc: '下班尖峰車廂擁擠，唯獨深藍色的博愛座還空著一個位置。你站了一整天腳底板發麻，旁邊站著幾位滑手機的年輕人。',
+    options: [
+      { text: '繼續站在車門旁的立柱邊滑手機，把位子留給需要的人', delta: 2, feedback: '明智之舉！尖峰時段坐博愛座必須全程保持高度警戒掃描車門，精神消耗遠比站著還大。' },
+      { text: '確認周圍沒有老弱婦孺後坐下，並把背包抱在胸前閉目養神', delta: -4, feedback: '剛閉眼兩站，睜眼發現面前站著一位拄拐杖的長輩與兩位盯著你的乘客，氣氛瞬間凍結。' },
+      { text: '坐下後全程盯著車門方向，只要有人上車就準備立刻起身', delta: -2, feedback: '雖然你有警覺心，但每站開門都像驚弓之鳥般彈起張望，抵達時精神反而更疲憊。' },
+      { text: '先坐下來休息兩站，等快到轉乘大站前再主動站起來', delta: -4, feedback: '才剛坐下不到三十秒，一位抱著嬰兒的媽媽就從隔壁車廂走過來，你只好狼狽起身。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '車廂內的後背包陣法',
+    desc: '列車進入市政府站，人潮不斷湧入，你背著一個裝有筆電的硬殼後背包，感覺後方有人不斷頂到你的背包。',
+    options: [
+      { text: '趁人潮移動的空隙將背包卸下，改為手提或抱在胸前', delta: 2, feedback: '標準北捷素養！把後背包改為手提或前背，立刻釋放出半個人的空間，周圍乘客投來感謝目光。' },
+      { text: '往車廂中央再走兩步，讓背部貼緊中央立柱減少佔用空間', delta: -4, feedback: '背著硬殼背包靠立柱直接把整根柱子霸佔，旁邊想抓扶手的上班族完全沒地方握。' },
+      { text: '轉身向後方頂到背包的乘客點頭示意，並把雙肩背帶拉緊', delta: -2, feedback: '拉緊背帶只讓背包更硬挺，列車一煞車你的背包依然像龜殼一樣撞進後方乘客胸口。' },
+      { text: '維持原姿勢站穩，將重心往前傾讓背包盡量遠離後方乘客', delta: -4, feedback: '重心前傾撐不到一站小腿就抽筋，列車起步時重心不穩直接往後仰撞成一團。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '手機藍牙突然斷線的瞬間',
+    desc: '你在安靜的清晨車廂內戴著耳機看短影音，突然發現聲音變得很立體——藍牙斷線，手機喇叭正大聲播放魔性洗腦配樂。',
+    options: [
+      { text: '直接按下電源鍵鎖定螢幕，再將手機放進口袋不再拿出來', delta: 2, feedback: '最快止血！鎖屏瞬間強制中斷所有媒體音訊，隨後裝作若無其事看車門上方路線圖，完美化解社死。' },
+      { text: '立刻連續按壓側邊音量減鍵，直到螢幕顯示靜音圖示為止', delta: -2, feedback: '按音量鍵至少花了一點五秒，魔性笑聲已經迴盪半節車廂，好幾個人轉頭看你。' },
+      { text: '迅速打開手機控制中心關閉藍牙，並點擊影片上的暫停鈕', delta: -4, feedback: '慌亂中手指點歪，不但沒按到暫停反而把影片點成全螢幕放大，音量繼續放送三秒！' },
+      { text: '把耳機拔下來確認電量，同時低頭小聲說一聲不好意思', delta: -4, feedback: '在極度安靜的台北捷運車廂突然開口道歉，反而讓原本沒注意到的人全部抬頭行注目禮。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '台北車站的地下迷宮轉乘',
+    desc: '你從淡水信義線下車，要轉乘板南線往南港方向，正值下班尖峰，月台與樓梯口黑壓壓一片人海。',
+    options: [
+      { text: '不跟隨大部隊擠中央電扶梯，改走月台尾端的樓梯通道上樓', delta: 2, feedback: '內行人路線！台北車站月台兩端的樓梯人潮永遠比中央電扶梯少一半，三十秒輕鬆完成轉乘。' },
+      { text: '跟著人群排進中央最寬的電扶梯隊伍，順著人流慢慢移動', delta: -2, feedback: '光是在月台排隊上電扶梯就耗了整整四分鐘，眼睜睜看著兩班板南線列車開走。' },
+      { text: '快步穿越月台人群，從電扶梯隊伍最外側的縫隙切入排隊', delta: -4, feedback: '切入排隊動線立刻引發旁邊上班族不滿，被冷冷嗆了一句「後面排隊好嗎」。' },
+      { text: '先搭反方向電扶梯到大廳層刷卡區旁，再從另一側樓梯下去', delta: -4, feedback: '大廳層此時也擠滿高鐵與台鐵轉乘旅客，你繞了一大圈反而多花了六分鐘。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '車門關閉警示音的最後三秒',
+    desc: '你剛跑下月台階梯，眼前的列車車門正響起「嗶、嗶、嗶」的關門警示音，車廂內看起來還有站立空間。',
+    options: [
+      { text: '在黃線後方煞住腳步停下，直接站在門前當下一班車的排頭', delta: 2, feedback: '台北人基本常識：北捷班距只有 2 到 4 分鐘，硬衝車門不但危險，被夾到還會成為全車焦點。' },
+      { text: '加快最後兩步在車門合攏前側身擠入，並迅速往車廂內部移動', delta: -4, feedback: '感應器偵測到異物，車門重新彈開並發出刺耳警報，全車廂數十雙眼睛同時射向你！' },
+      { text: '伸手輕擋一下門邊橡膠條，確認不會夾傷後再快步走進車廂', delta: -6, feedback: '用手擋門直接觸發列車安全機制延誤發車，月台保全立刻吹哨走過來關切，扣分慘重！' },
+      { text: '貼近車門玻璃觀察車長是否還在探頭，若還沒關好就立刻上車', delta: -2, feedback: '你貼在門前猶豫的模樣讓後方衝刺的路人誤以為你要上車，結果兩人差點在門前追撞。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '飲食禁止線前的最後一口珍奶',
+    desc: '你手裡拿著剛買的半杯珍珠奶茶準備進站，腳步剛跨過地面上的黃色「禁止飲食線」，突然發現吸管裡還有一顆珍珠。',
+    options: [
+      { text: '立刻退回黃線外側，等把嘴裡的珍珠嚼完吞下再重新進站', delta: 2, feedback: '警覺性滿分！北捷黃線內連嚼口香糖、含喉糖、喝白開水都算違規，退回線外最安全。' },
+      { text: '趁還沒過閘門趕快把這口吞下去，隨手把杯子放進側背包裡', delta: -4, feedback: '你吞嚥的動作正好被站在閘門旁的捷運警察看個正著，當場被請到一旁開立勸導單！' },
+      { text: '直接吐進隨身面紙裡包好，低頭快速刷卡通過驗票閘門', delta: -2, feedback: '雖然沒被開單，但手忙腳亂找面紙又吐珍珠的樣子狼狽不堪，還差點把飲料打翻。' },
+      { text: '含在嘴裡不要動，等走出出口刷卡出站後再慢慢嚼完', delta: -4, feedback: '結果你搭了五站才出站，全程嘴裡含著一顆珍珠連口水都不敢吞，痛苦指數破表。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '文湖線高架車廂的烈日與冷氣',
+    desc: '下午兩點搭乘文湖線前往內湖，你幸運搶到第一節車廂前排座位，但西曬太陽直射進來，車廂冷氣卻突然變弱。',
+    options: [
+      { text: '起身走到車廂中段靠近出風口的位置站立，避開前後端玻璃', delta: 2, feedback: '懂搭文湖線！文湖線車廂小、前後端玻璃西曬極強，中段出風口才是真正的避暑勝地。' },
+      { text: '拉下前擋風玻璃的遮陽簾，繼續坐在原位吹微弱的冷氣', delta: -4, feedback: '文湖線無人駕駛車頭根本沒有遮陽簾可以拉！你在前排被曬得滿頭大汗。' },
+      { text: '拿出隨身摺疊傘撐在腿上遮擋陽光，繼續享受難得的座位', delta: -4, feedback: '在狹窄的文湖線車廂撐傘直接戳到旁邊乘客的膝蓋，引來一陣白眼。' },
+      { text: '走到車廂連接處的通道站著，那裡的通風通常比較涼爽', delta: -2, feedback: '文湖線各節車廂之間是完全獨立不相通的，你走到盡頭只撞見一堵實心玻璃牆。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '雨天濕答答的長柄雨傘',
+    desc: '台北午後雷陣雨剛停，你收起滴水的長柄雨傘走進人潮擁擠的車廂，地面已經變得十分濕滑。',
+    options: [
+      { text: '將雨傘垂直立在自己雙腳正中間，雙手握住傘柄不讓它晃動', delta: 2, feedback: '滿分細節！把雨傘夾在雙腳之間垂直固定，既不會弄濕別人的褲管，也不會變成絆倒人的凶器。' },
+      { text: '把雨傘掛在自己的手腕上，雙手空出來滑手機並抓緊吊環', delta: -4, feedback: '列車一轉彎，掛在手腕上的濕雨傘像鐘擺一樣甩出去，直接在旁邊女孩的白褲子上畫出一道水痕！' },
+      { text: '將雨傘斜靠在車門旁的玻璃隔板上，自己站在旁邊扶著', delta: -4, feedback: '列車進站煞車時雨傘順著玻璃滑倒在地上，差點絆倒剛上車的阿嬤。' },
+      { text: '把雨傘平放在隨身托特包上方，用雙手抱在胸前隔離水氣', delta: -2, feedback: '雨水順著傘尖一路滴進你自己的托特包裡，裡面的文件與行動電源全遭殃。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '月台候車排隊線的模糊地帶',
+    desc: '忠孝新生站月台地上畫著兩條斜向排隊線，左側排了六個人，右側只排了兩個人，但右側線條前方緊貼著玻璃圍欄。',
+    options: [
+      { text: '直接排進只有兩人的右側隊伍，因為兩條線都是合法上車排隊區', delta: 2, feedback: '觀察入微！北捷月台門兩側皆有左右雙排設計，許多外地人不敢排靠圍欄那側，其實這才是隱藏快速通關！' },
+      { text: '跟著排在左側六人隊伍後方，避免被誤會是在插隊', delta: -2, feedback: '看著右側兩個人輕鬆先上車，你因為人數過多被迫多等下一班列車。' },
+      { text: '站在兩條排隊線正中間的空白處，等車門開了再看哪邊快', delta: -4, feedback: '門一開左右兩排同時往中間合流，你直接被夾在正中央動彈不得。' },
+      { text: '往旁邊移動一個車門，尋找兩側都沒有人排隊的空門', delta: -4, feedback: '走到下一個門才發現那是無障礙輪椅專用候車區，後方立刻湧上推嬰兒車的家長。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '宵夜時段的鹽酥雞香氣攻擊',
+    desc: '晚上十一點的板南線車廂，你旁邊坐著一位提著熱騰騰鹽酥雞的大哥，濃郁的九層塔與蒜香味正瘋狂刺激你的味蕾。',
+    options: [
+      { text: '默默戴上口罩並把目光轉向手機螢幕，假裝完全沒聞到', delta: 2, feedback: '成熟台北人的自我修養！既然對方沒在車廂內偷吃，戴上口罩隔離氣味就是最高效的防禦。' },
+      { text: '往旁邊移動一個座位拉開距離，並用手在鼻子前輕輕搧風', delta: -4, feedback: '搧風動作太具挑釁意味，大哥斜眼瞪了你一下，反而把紙袋抱得更靠近你這邊。' },
+      { text: '打開手機外放一段美食吃播影片，用視覺來抵銷嗅覺的飢餓', delta: -4, feedback: '在車廂開外放本身就是大忌，還沒看兩秒就被旁邊乘客制止，飢餓感也完全沒減少。' },
+      { text: '深呼吸一口氣享受免費香氣，順便搜尋待會出站要買哪一家', delta: -2, feedback: '吸了太多油煙與蒜味，下車後發現自己整件外套都是鹹酥雞味，餓到直接多花兩百塊買宵夜。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '閘門刷卡顯示餘額不足的瞬間',
+    desc: '下班人潮洶湧的市政府站出站閘門前，你刷悠遊卡卻發出「噹！」的一聲，螢幕顯示「餘額不足 -12 元」，後方排了十幾個人。',
+    options: [
+      { text: '立刻往側邊跨出閘門通道，把卡交給旁邊的詢問處人員補票', delta: 2, feedback: '標準動作！一秒退出通道不擋路，去詢問處或自動加值機處理，後方的台北人會在心裡給你按讚。' },
+      { text: '站在原地再多刷兩次確認是不是感應不良，有時重刷就會過', delta: -4, feedback: '連續刷三次發出三聲「噹！」，後方上班族集體發出不耐煩的嘆氣聲，壓力山大！' },
+      { text: '迅速從皮夾抽出另一張信用卡或一卡通，直接補刷出站', delta: -4, feedback: '你用另一張沒有進站紀錄的卡片刷出站閘門，直接把整台閘門刷到鎖死報錯！' },
+      { text: '轉身向後方排隊的人借過，倒退走回加值機完成儲值再來', delta: -2, feedback: '逆向穿過密集排隊人潮倒退走，花了好一番功夫才擠出來，滿頭大汗。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '冷氣出風口正下方的冰河時期',
+    desc: '盛夏午後你滿身大汗衝進淡水信義線車廂，剛好站在天花板冷氣出風口正下方，不到兩分鐘汗水變冰水，冷到開始發抖。',
+    options: [
+      { text: '往車廂兩端沒有出風口的玻璃隔板旁移動，或換到弱冷車廂', delta: 2, feedback: '北捷冷氣不是開玩笑的！往車廂連接處移動或切換至弱冷車廂，立刻脫離冷凍庫。' },
+      { text: '把隨身背包抱在胸前擋住冷風，原地搓揉手臂撐過這幾站', delta: -2, feedback: '冷風是從頭頂正上方直灌天靈蓋的，抱背包在胸前完全擋不住，下車直接小感冒。' },
+      { text: '按壓車門旁的對講機按鈕，請司機員稍微調高本車廂空調溫度', delta: -6, feedback: '對講機是緊急通報專用！司機員在無線電裡嚴肅告知空調為全車統一設定，全車都在看你。' },
+      { text: '走到博愛座旁邊站著，那裡的出風口通常有特別調弱', delta: -4, feedback: '博愛座上方的出風口一樣強勁，而且你站在博愛座前還會帶給坐著的人無形壓力。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '對面乘客手機鏡頭的角度',
+    desc: '你坐在座位上低頭滑手機，餘光發現斜對面乘客舉起手機，鏡頭方向似乎正對著你這邊，螢幕亮光閃了一下。',
+    options: [
+      { text: '把身體微轉向車窗方向，拿起隨身物品或手部自然遮擋視線', delta: 2, feedback: '冷靜且高情商！先轉換角度阻斷拍攝畫面並觀察，避免在沒有證據前直接衝突。' },
+      { text: '立刻起身走過去大聲質問對方剛才是不是在偷拍，要求刪照片', delta: -4, feedback: '結果對方螢幕上顯示的是自拍美顏濾鏡，她只是在喬角度自拍，整節車廂氣氛瞬間尷尬到極點！' },
+      { text: '同樣舉起手機對著對方拍一張照反制，讓對方知道你發現了', delta: -4, feedback: '如果對方真的在自拍或看影片，你直接對著人拍反而讓自己變成涉嫌偷拍的那一方！' },
+      { text: '低下頭把帽子拉低，繼續滑手機假裝沒有察覺到任何異狀', delta: -2, feedback: '萬一對方真的在拍搞笑短影音或偷拍，你完全沒做任何遮擋，心裡越想越毛。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '中和新蘆線的「往迴龍」與「往蘆洲」',
+    desc: '你在忠孝新生站準備搭橘線去三重，看到一班列車進站，車頭跑馬燈寫著「往蘆洲」，你沒有多想就準備跨步上車。',
+    options: [
+      { text: '立刻收腳停在月台上，等下一班顯示「往迴龍」的列車再上車', delta: 2, feedback: '差點搭錯！大橋頭站之後才會分岔，三重、新莊、輔大都在「往迴龍」支線上，搭往蘆洲會直接過橋去三重國小！' },
+      { text: '先上車吹冷氣，反正到大橋頭站之前兩條線走的路線都一樣', delta: -2, feedback: '結果你滑手機滑過頭，回神時列車已經開在去三重國小的路上，多浪費了十分鐘回頭！' },
+      { text: '上車後問旁邊的乘客這班車有沒有到三重站，確認後再決定', delta: -4, feedback: '剛問完車門就關了，旁邊的台北人一臉同情地告訴你：「這班往蘆洲，你大橋頭就要下車換車喔」。' },
+      { text: '這班車有到三重站，直接找位子坐下並設定到站鬧鐘提醒', delta: -4, feedback: '完全記錯路線！三重站屬於新莊線（往迴龍），並不在蘆洲線上，直接坐過頭。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '車門旁鐵桿的「靠背俠」',
+    desc: '車廂人多，你好不容易握住車門旁的垂直不鏽鋼立柱，這時旁邊一位大哥轉身，直接把整個背部緊緊靠在立柱上。',
+    options: [
+      { text: '默默抽回手，改抓頭頂上方的手拉環或車門上緣的橫桿', delta: 2, feedback: '在北捷遇到「立柱靠背俠」不用硬碰硬，抽手改抓上方拉環是最省力、零衝突的解法。' },
+      { text: '手指保持握住立柱不動，用指關節輕輕頂著對方的背部提醒他', delta: -4, feedback: '對方完全沒打算讓開，反而越靠越緊，你的手指直接被夾在鐵桿與對方的汗衫之間！' },
+      { text: '小聲說「不好意思我要抓扶手」，請對方稍微往前站一點', delta: -2, feedback: '大哥戴著全罩式降噪耳機完全沒聽見，周圍乘客卻都聽見了你的聲音。' },
+      { text: '放開立柱雙腳微蹲扎馬步，練習核心肌群不使用任何扶手', delta: -4, feedback: '列車進站一個急煞，你核心沒撐住直接往前撲倒在兩位乘客身上，超級社死！' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '月台等車時的手機電量 3%',
+    desc: '你使用手機乘車碼（或手機悠遊卡）進站，搭到一半發現手機電量只剩 3%，距離終點站還有四站。',
+    options: [
+      { text: '立刻開啟飛航模式並把螢幕亮度調到最低，全程鎖屏不再使用', delta: 2, feedback: '關鍵求生操作！飛航模式加最低亮度能讓 3% 電量撐過半小時，順利感應出站閘門。' },
+      { text: '趁現在還有電趕快傳訊息給朋友，告知等一下出站可能會失聯', delta: -4, feedback: '通訊軟體一開網路搜尋基地台，電量瞬間從 3% 跳成 1% 然後直接黑屏關機，出站慘了！' },
+      { text: '把手機直接關機保存電力，等列車抵達終點站開門前再開機', delta: -4, feedback: '開機瞬間的系統啟動耗電量極高，剛看到開機 Logo 就因電量不足再次關機！' },
+      { text: '下車後直接找月台上的免費充電座充五分鐘再刷卡出站', delta: -2, feedback: '充電站通常設在刷卡閘門外的非付費區，你在月台層繞了一圈根本找不到插座！' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '手搖飲封膜微滲的危機',
+    desc: '你把剛買的飲料放進帆布袋並提在手上，搭車時感覺袋子底部微涼，低頭一看發現杯蓋封膜邊緣正滲出幾滴奶茶。',
+    options: [
+      { text: '立刻雙手托住帆布袋底部保持水平，找最近一站下車去廁所處理', delta: 2, feedback: '果斷止損！飲料一旦灑在車廂地板上不僅滑倒危險，還會引來全車厭惡，提前下車處理最明智。' },
+      { text: '用面紙塞進袋子裡吸乾水滴，繼續搭到原本的終點站再說', delta: -4, feedback: '列車晃動讓封膜裂口越來越大，面紙瞬間吸飽，奶茶順著袋角滴了一整條車廂地板！' },
+      { text: '把飲料拿出來倒過來放，試圖找出封膜哪裡沒封好並用手指壓緊', delta: -4, feedback: '這一壓直接把塑膠杯身捏變形，封膜整片爆開，奶茶當場噴濺在自己褲管上！' },
+      { text: '把帆布袋放在腳邊地板上，用雙腳夾住袋子避免它左右搖晃', delta: -2, feedback: '放在地板上雖然手不酸，但下車提起袋子時才發現底部已經在地板印出一圈黏膩茶漬。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '車廂內的嬰兒車停放位',
+    desc: '車廂內不算太擠，你站在輪椅與嬰兒車專用區，下一站上來一對推著雙人嬰兒車的夫妻。',
+    options: [
+      { text: '主動往車廂內部走兩步讓出專用區，並順手幫他們擋一下關閉的門', delta: 2, feedback: '暖心又專業！專用區本來就是優先留給輪椅與嬰兒車的，主動讓位讓雙方都順暢。' },
+      { text: '往旁邊靠緊貼著玻璃隔板站好，留出約一半的空間給嬰兒車停放', delta: -4, feedback: '雙人嬰兒車體積較寬，一半空間根本塞不下，推車輪子直接壓過你的鞋頭。' },
+      { text: '熱情伸手幫忙抬起嬰兒車前端，協助他們把車推進專用區', delta: -2, feedback: '你沒注意到嬰兒車煞車還沒解開，一抬反而讓推車卡在門縫，夫妻連忙說「不用不用我們自己來」。' },
+      { text: '指著隔壁車廂示意那邊人比較少，建議他們從月台走過去搭', delta: -4, feedback: '警示音已經響起根本來不及換車廂，夫妻在門口進退兩難，場面極度尷尬。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '淡水信義線的「北投區間車」',
+    desc: '你在中山站準備搭紅線去淡水看夕陽，一班列車進站，你沒看月台螢幕就直接走進車廂找位子坐下。',
+    options: [
+      { text: '看一眼車廂內螢幕若顯示「終點站：北投」，到北投站時不下車在同月台等下一班', delta: 2, feedback: '正確應對！北投站往淡水方向是同月台同側候車，只要原地站著等下一班往淡水列車即可。' },
+      { text: '發現只到北投站後，在北投下車走天橋到對面月台轉乘往淡水列車', delta: -4, feedback: '北投站往淡水根本不用換月台！你跑到對面月台才發現那是往象山方向的，白跑一趟。' },
+      { text: '既然只到北投，乾脆提前在劍潭或士林站下車換車，免得北投人太多', delta: -2, feedback: '不管在哪站換車都是等同一班往淡水的列車，提前下車只是平白放棄原本的座位。' },
+      { text: '不用擔心，北投站之後列車會自動變更終點站繼續開往淡水', delta: -4, feedback: '區間車到北投站就會清車進機廠，你坐在位子上不肯動，直接被保全請下車。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '耳機漏音的搖滾樂鄰居',
+    desc: '你旁邊坐著一位戴著半入耳式耳機的年輕人，音量開到最大，重金屬鼓點「動次打次」清晰地傳進你的耳朵裡。',
+    options: [
+      { text: '趁下一站開門人流移動時，自然起身走到隔壁車廂找空位', delta: 2, feedback: '北捷換車廂只需五秒，不費唇舌也不起衝突，直接物理隔離噪音源！' },
+      { text: '禮貌拍拍他的肩膀，比個手勢示意他的耳機聲音漏出來了', delta: -4, feedback: '對方摘下耳機一臉茫然反問「蛤？什麼事？」，你只好大聲解釋他耳機漏音，全車都在聽你們對話。' },
+      { text: '把自己的耳機音量也調大，用你喜歡的音樂蓋過他的鼓點聲', delta: -2, feedback: '兩股音樂在耳膜裡混音成魔音穿腦，下車後你的耳朵嗡嗡作響。' },
+      { text: '轉頭看著他的耳機嘆一口氣，希望他能從你的眼神中察覺', delta: -4, feedback: '他戴著耳機閉目養神根本沒在看你，你白白生悶氣生了四站。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '雨天進站前的傘套機',
+    desc: '外頭下著大雨，你走進捷運站入口，看到前方排了五個人正在使用自動雨傘套機，後方還有人不斷湧入。',
+    options: [
+      { text: '直接繞過傘套機走進大廳，將雨傘甩乾水滴後收好提在手上', delta: 2, feedback: '這才是台北日常！其實北捷並未強制雨傘一定要裝套，甩乾水滴不滴水即可，省下排隊時間。' },
+      { text: '乖乖排在隊伍後面套好塑膠傘套，避免違反捷運乘車規定', delta: -2, feedback: '前面有人的傘卡在機器裡拔不出來，你陪著乾等了兩分鐘，剛好錯過一班車。' },
+      { text: '拿兩個塑膠傘套，一個套雨傘，另一個留著當作垃圾袋備用', delta: -4, feedback: '抽第二個傘套時機器卡紙，站務員走過來請你不要重複抽取，超丟臉。' },
+      { text: '把濕雨傘直接收進隨身後背包的側邊網袋裡，這樣最省事', delta: -4, feedback: '側網袋根本兜不住雨水，走路時水滴一路沿著背包底部浸濕你的褲子。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '車門關閉後的「貼門神」',
+    desc: '車廂還有不少空間，但有兩位剛上車的乘客一進門就停在門邊不動，像兩尊門神把上下車通道堵得水泄不通。',
+    options: [
+      { text: '在列車進站停穩前就先說「不好意思借過」，提前卡位到門前', delta: 2, feedback: '預判走位！在減速階段提前開口並移動到門前，門一開就能順暢下車，不被門神卡死。' },
+      { text: '等列車完全停穩、車門打開那一刻再說借過，從兩人中間穿過', delta: -4, feedback: '門開瞬間月台乘客已經衝上來，門神又不動如山，你直接被困在車廂裡差點下不去！' },
+      { text: '站在他們身後輕輕咳嗽兩聲，暗示他們應該往車廂裡面走', delta: -2, feedback: '兩位門神滑手機滑得太專心，完全把你的咳嗽當成背景雜音。' },
+      { text: '從車廂另一側的車門下車，再沿著月台快步繞回來出站', delta: -4, feedback: '北捷同站大部分只有單側開門，另一側車門根本不會開！' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '手扶梯盡頭的突然停頓',
+    desc: '你搭手扶梯快要抵達月台層時，走在你前面兩步的旅客踏出電扶梯後，竟然直接停在踏板出口處看頭頂的指標牌！',
+    options: [
+      { text: '踏出電扶梯瞬間立刻往左或右側大跨步閃開，並順口提醒後方小心', delta: 2, feedback: '反射神經救了你！電扶梯會持續把人往前推，踏出後立刻側移才能避免連環追撞。' },
+      { text: '跟著停在他身後，等他看完指標牌決定方向後再繼續往前走', delta: -6, feedback: '電扶梯還在不斷把後面的人往上送，你停在出口直接引發後方三人連環撞成一團！' },
+      { text: '伸手拍一下他的肩膀，請他往前走兩步再看指標牌', delta: -2, feedback: '他被你突然一拍嚇了一跳，手裡的咖啡差點灑出來，兩人都在出口處多停了好幾秒。' },
+      { text: '在電扶梯最後兩階時直接跨步跳過他，快速往前走開', delta: -4, feedback: '在移動的電扶梯上跨跳重心不穩，落地時腳踝扭了一下，狼狽不堪。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '空車廂的神秘氣味警訊',
+    desc: '尖峰時段整個月台都擠滿了人，唯獨你面前這節車廂裡頭空蕩蕩的幾乎沒人，車門正緩緩打開。',
+    options: [
+      { text: '看一眼不對勁立刻轉身，寧願等下一班也絕不踏進這節車廂', delta: 2, feedback: '經典北捷生存法則！尖峰時段出現「異常空車廂」，99% 是冷氣故障、嘔吐物或極度強烈異味！' },
+      { text: '慶幸自己運氣超好，大步走進去挑一個最舒適的座位坐下', delta: -6, feedback: '車門一關，一股濃烈的嘔吐物混合酸臭味撲面而來，你被關在密閉車廂裡整整兩分鐘，差點當場陣亡！' },
+      { text: '先站在車門邊聞一下空氣，確認沒有異味再走進去找位子', delta: -4, feedback: '冷氣還沒循環到門口時聞不出來，等門關上氣流一吹，異味瞬間爆發，想逃都逃不掉！' },
+      { text: '趕快走進去佔位子，並傳訊息叫同車的朋友一起過來坐', delta: -4, feedback: '朋友一進來差點吐出來，你不但自己遭殃還被朋友記恨一整天。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '台北小巨蛋散場人潮',
+    desc: '晚上十點半剛看完演唱會從台北小巨蛋出來，車站入口已經排起長長人龍，實施進站人流管制。',
+    options: [
+      { text: '沿著南京東路散步一站走到南京復興或南京三民站再進站', delta: 2, feedback: '高段位解法！步行到下一站只需 8 分鐘，不僅不用在地面吹風排隊，還能搶先在始發前一站上車！' },
+      { text: '跟著人潮排在台北小巨蛋站 2 號出口，聽從工作人員引導分批進站', delta: -2, feedback: '分批管制排了整整二十分鐘才進到月台，進站後還得擠沙丁魚。' },
+      { text: '繞到馬路對面的 4 號出口進站，那邊的排隊人潮通常比較少', delta: -4, feedback: '走到對面才發現 4 號出口只出不進，白白多等兩個紅綠燈又走回來排隊。' },
+      { text: '直接去公車站牌改搭公車回家，避開捷運的恐怖人潮', delta: -4, feedback: '散場時段公車同樣班班客滿且路上塞車，等車時間比捷運還久。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '月台座椅上的遺留物',
+    desc: '你在月台等車時，發現旁邊座椅上放著一個拉鍊微開的精品名牌長夾，周圍卻沒有看到任何人影。',
+    options: [
+      { text: '完全不要碰觸長夾，直接按月台對講機或走去通知站務人員處理', delta: 2, feedback: '最穩妥的自保與助人方式！全程不碰觸他人物品，避免日後若少了現金產生說不清的爭議。' },
+      { text: '拿起長夾打開檢查裡面有沒有證件或名片，試著直接聯絡失主', delta: -4, feedback: '你正翻開皮夾檢查時，失主剛好衝回來看到你的手在皮夾裡，當場臉色大變懷疑你！' },
+      { text: '坐在長夾旁邊幫忙看管十分鐘，等失主自己發現回來拿', delta: -2, feedback: '結果連續三班車開過去都沒人來拿，你自己上班差點遲到，最後還是得交給站務員。' },
+      { text: '把長夾拿起來交給剛好走過去的保全，請他幫忙送到服務台', delta: -4, feedback: '保全請你一起走去詢問處填寫拾得物登記表，多花了十分鐘做筆錄。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '車廂內的「低頭族碰撞危機」',
+    desc: '列車行駛中突然遭遇軌道微幅晃動，一位站在你旁邊、雙手正緊握手機打手遊的乘客完全沒抓扶手，整個人往你身上倒過來。',
+    options: [
+      { text: '微屈膝蓋並側身讓開重心，伸出單手輕扶他的手肘幫他穩住', delta: 2, feedback: '既保護自己不被撞倒，又適度扶住對方手肘避免他摔傷，堪稱北捷太極宗師！' },
+      { text: '站在原地繃緊身體硬扛他的衝擊，免得自己也跟著跌倒', delta: -4, feedback: '對方連人帶背包砸在你肩膀上，你雖然沒倒但肩膀痛了半天，他還頭也不抬繼續打遊戲。' },
+      { text: '迅速往後退兩步完全閃開，讓他自己想辦法找扶手抓', delta: -2, feedback: '你一閃開，他直接重重摔在後方座位乘客的膝蓋上，現場爆發激烈口角波及到你。' },
+      { text: '雙手張開接住他的肩膀，並提醒他搭捷運打遊戲要記得抓扶手', delta: -4, feedback: '你為了接住他放開了自己的扶手，結果下一秒列車回正，換你自己失去平衡跌坐在地！' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '悠遊卡感應區前的「多卡干擾」',
+    desc: '你把悠遊卡跟公司門禁卡、信用卡放在同一個卡套裡，排隊通過驗票閘門時，刷卡機發出「多張卡片」的錯誤提示音。',
+    options: [
+      { text: '立刻退到旁邊把單張悠遊卡抽出來，重新對準感應區刷卡', delta: 2, feedback: '乾淨俐落！抽出單張卡片感應只需要兩秒，立刻解除多卡干擾順利通關。' },
+      { text: '把卡套翻轉另一面，貼在刷卡機感應區上方多停留兩秒試試', delta: -4, feedback: '高頻無線電波依然同時讀取到兩張卡，閘門繼續報錯，後方排隊人龍越排越長。' },
+      { text: '用力把整個卡套拍在感應區上，希望訊號強一點能蓋過其他卡片', delta: -4, feedback: '用力拍打不但沒用，反而引來閘門旁站務員的注意。' },
+      { text: '改走最旁邊的無障礙寬閘門刷卡，寬閘門的感應器通常比較靈敏', delta: -2, feedback: '所有閘門的感應模組完全相同，換個閘門一樣顯示多卡干擾。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '松山新店線的「台電大樓區間車」',
+    desc: '你在中山站準備搭綠線去公館吃晚餐，一班寫著「往台電大樓」的列車進站，車廂裡還有不少空位。',
+    options: [
+      { text: '直接上車吹冷氣，到台電大樓站下車後在同月台等下一班往新店即可', delta: 2, feedback: '完全正確！台電大樓站往新店方向是同月台同側候車，先上車吹冷氣坐著最舒服。' },
+      { text: '不要搭這班區間車，留在中山站月台等下一班直達新店的列車', delta: -2, feedback: '在人多的中山站多站了四分鐘，其實兩班車抵達公館的時間完全一模一樣！' },
+      { text: '上車坐到古亭站提前下車換車，因為古亭是大站班次比較多', delta: -4, feedback: '古亭跟台電大樓走的是同一條軌道，提前下車只是白白放棄座位。' },
+      { text: '這班車有經過公館站，台電大樓在公館的下一站，放心搭就對了', delta: -4, feedback: '方向搞反了！台電大樓在公館的前一站，列車到台電大樓就會清車折返。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '車廂內的「蹺腳鞋底攻擊」',
+    desc: '你坐在座位上，斜對面一位乘客蹺著二郎腿，沾滿泥水的鞋底就懸在走道正中央，離你的白色褲管只有五公分。',
+    options: [
+      { text: '將雙腳往座位內側縮回，並把隨身公事包立在膝蓋外側當擋板', delta: 2, feedback: '無聲勝有聲！用公事包建立防禦工事，完美保護白褲子又不製造任何社交摩擦。' },
+      { text: '故意把腳往前伸一點輕輕碰一下他的鞋尖，暗示他把腳放下', delta: -4, feedback: '對方以為你故意踢他，立刻收起二郎腿並怒瞪你一眼，整趟車程火藥味十足。' },
+      { text: '拿出一張濕紙巾遞給他，禮貌提醒他的鞋底好像沾到泥水了', delta: -4, feedback: '在公眾場合指出別人的鞋底髒並遞紙巾，對方瞬間羞怒交加，場面極度難看。' },
+      { text: '起身站到車門旁邊，把這個危險的座位讓給下一站上車的人', delta: -2, feedback: '白白放棄自己好不容易搶到的座位，小腿又得繼續站到終點。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '轉乘通道的「快步斜切」',
+    desc: '你在忠孝復興站長廊快速行走，前方突然有兩位旅客邊看手機地圖邊急煞停在通道正中央討論方向。',
+    options: [
+      { text: '提前放慢腳步並觀察後方來人，確認安全後從他們後方繞過', delta: 2, feedback: '防禦性步行！從他們後方繞過不會遮擋他們的視線，也不會跟對向人流正面對撞。' },
+      { text: '維持原速度直接從他們正前方快步切過，展現台北人的效率', delta: -4, feedback: '其中一人剛好在此時決定往前衝，你從前方切過直接跟他撞個滿懷！' },
+      { text: '停在他們旁邊指點一下方向，幫他們指明出口後再繼續趕路', delta: -2, feedback: '結果他們問完出口又接著問公車怎麼轉，你熱心解答完已經錯過兩班車。' },
+      { text: '一邊快走一邊大聲說「借過借過」，提醒他們不要站在路中間', delta: -4, feedback: '對方被突如其來的大聲借過嚇得往旁邊亂跳，反而跳進你的行進路線上！' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '尖峰車廂裡的「報紙/平板展開術」',
+    desc: '早高峰車廂非常擁擠，站在你旁邊的大叔把平板電腦橫拿，兩隻手肘張得像翅膀一樣，不斷頂到你的肋骨。',
+    options: [
+      { text: '轉身背對大叔，讓自己的硬殼背包或肩膀形成自然緩衝區', delta: 2, feedback: '轉身背對能有效縮小受擊面積，大叔的手肘頂到硬物後自然會稍微收斂。' },
+      { text: '同樣把手肘往外撐開一點，捍衛自己原本應有的站立空間', delta: -4, feedback: '兩隻手肘在擁擠車廂裡展開肉搏戰，大叔不甘示弱頂得更用力，氣氛劍拔弩張。' },
+      { text: '低頭湊過去一起看他的平板螢幕，讓他察覺到距離太近了', delta: -4, feedback: '大叔發現你在看他螢幕，立刻警覺地把平板收起來並用防賊的眼神盯著你！' },
+      { text: '趁列車晃動時假裝站不穩，順勢往他的手臂方向靠過去', delta: -2, feedback: '這一靠反而讓大叔直接把你的肩膀當成天然扶手靠著打字，你更動彈不得了。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '出站手扶梯前的「分流選擇」',
+    desc: '列車抵達台北101/世貿站，大批觀光客湧向月台唯一的電扶梯，排隊人潮一路回堵到車廂門口。',
+    options: [
+      { text: '往月台另一端走去，尋找通常隱藏在轉角處的樓梯或無障礙電梯', delta: 2, feedback: '老台北人都知道，觀光大站的電扶梯永遠大排長龍，走旁邊樓梯兩分鐘就到大廳了！' },
+      { text: '跟著觀光客隊伍一起排隊搭電扶梯，順便滑手機休息一下', delta: -2, feedback: '排了整整五分鐘才踏上電扶梯，出站時間比預期晚了一大截。' },
+      { text: '從電扶梯排隊隊伍的左側快步走過去，直接走上電扶梯左側步行', delta: -4, feedback: '電扶梯入口處擠滿拉著大行李箱的旅客，左側根本被行李箱徹底封死！' },
+      { text: '先留在車廂裡等兩分鐘，等月台人潮全部消化完畢再下車出站', delta: -6, feedback: '列車停靠時間只有三十秒！你還在等人群散去，車門就關上把你直接載往象山站了！' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '車廂內的「頭髮掃臉攻擊」',
+    desc: '人潮擁擠，站在你前面的一位長髮女生每次轉頭看手機，長髮尾端就會像毛筆一樣掃過你的臉頰與眼鏡。',
+    options: [
+      { text: '稍微側身轉向 45 度角，讓頭髮最多只會碰到肩膀而不會掃到臉', delta: 2, feedback: '微調角度就能解決的小事，無需開口也不會讓女生感到尷尬。' },
+      { text: '伸手輕輕把她的頭髮撥回她的肩膀上，避免再次掃到自己', delta: -6, feedback: '在擁擠車廂隨便碰觸陌生異性的頭髮，差點被當成變態報警處理！' },
+      { text: '小聲提醒她「不好意思，你的頭髮一直掃到我的臉」，請她綁起來', delta: -4, feedback: '女生尷尬地道歉並把頭髮撥到另一邊，結果另一邊的男乘客開始遭受頭髮攻擊，全場氣氛微妙。' },
+      { text: '每次頭髮掃過來就用力吹一口氣把頭髮吹開', delta: -4, feedback: '女生感覺到脖子後面有奇怪的氣流，轉頭用極度驚恐的眼神看著你！' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '深夜末班車的最後五分鐘',
+    desc: '晚上 11:55 你衝進捷運站準備搭末班車，剛好看到你要搭的那班列車正停在月台上，門還沒關。',
+    options: [
+      { text: '直接衝進最近的那節車廂，先上車再從車廂內部往前走到目標車廂', delta: 2, feedback: '末班車鐵則：先上車再說！北捷高運量車廂全線連通，進車廂後有的是時間慢慢走到前排。' },
+      { text: '沿著月台狂奔到最靠近目標出口的那節車廂再上車，省去下車走路時間', delta: -4, feedback: '跑到一半末班車門直接關上開走，你被迫在深夜路邊多花三百塊搭計程車！' },
+      { text: '先在月台詢問處確認這班是不是真的最後一班車，以免搭錯方向', delta: -4, feedback: '問完回頭列車已經離站，站務員只能同情地告訴你「剛開走那班就是末班車」。' },
+      { text: '放慢腳步走進車廂，因為末班車通常會多等幾分鐘讓晚到的旅客上車', delta: -2, feedback: '北捷準點率極高，末班車一秒都不會多等，你差半秒就被關在門外。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '車廂冷氣滴水的「天降甘霖」',
+    desc: '夏日午後暴雨濕度極高，你站在車廂中央，突然一滴冰涼的冷凝水從天花板空調出風口滴落在你的額頭上。',
+    options: [
+      { text: '擦乾額頭後往旁邊跨兩步避開該出風口正下方，繼續搭車', delta: 2, feedback: '濕度高時冷氣偶爾會結露滴水，跨開兩步就沒事，最省心也最實際。' },
+      { text: '按壓車門旁的緊急對講機通報車廂漏水，請捷運公司派員處理', delta: -4, feedback: '通報一點小水滴動用緊急對講機屬於小題大作，且無法立即處理，反而引起全車圍觀。' },
+      { text: '抬頭仔細觀察出風口是不是破裂了，順便用手機拍一張照片存證', delta: -2, feedback: '正抬頭張嘴觀察時，第二滴冰水不偏不倚直接滴進你的眼睛裡！' },
+      { text: '走到博愛座旁邊站著，那邊的空調管線設計通常比較不會結露', delta: -4, feedback: '全車廂都是同一套空調系統，走到博愛座前只是平白承受座位的道德壓力。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '公館站下車的學生人海',
+    desc: '平日中午十二點，你搭綠線抵達公館站準備下車，車門一開發現月台上滿滿都是準備進站的大學生，而車廂裡下車的人只有你一個。',
+    options: [
+      { text: '在門開前就站定在車門正中央，眼神直視前方堅定邁步下車', delta: 2, feedback: '氣場很重要！站在正中央目視前方穩定前進，學生群自然會從兩側分開讓你通過。' },
+      { text: '等月台上的學生先魚貫上車完畢，趁車門關閉前的空檔再下車', delta: -4, feedback: '公館站上車人潮源源不絕，等到最後一人上車時關門警示音已經響起，你直接被關在車內！' },
+      { text: '舉起一隻手示意借過，從最右側排隊隊伍的邊緣側身擠出去', delta: -2, feedback: '側邊縫隙最窄，你舉手側身擠出去時背包還勾到排頭學生的外套拉鍊。' },
+      { text: '往車廂左右兩側喊一聲「有人要下車喔」，提醒大家先讓出通道', delta: -4, feedback: '在安靜的車廂突然大喊一聲，全車廂跟月台第一排全都嚇了一跳。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '手機追劇的「恐怖片驚嚇」',
+    desc: '你戴著耳機在捷運上看懸疑恐怖片，正當你看得入神時，螢幕突然跳出高分貝鬼臉嚇人畫面，你差點尖叫出聲。',
+    options: [
+      { text: '立刻咬緊牙關憋住聲音，順手把手機螢幕蓋在腿上喘口氣', delta: 2, feedback: '在北捷車廂發出尖叫絕對會引發全車恐慌甚至誤按緊急鈕！憋住尖叫是拯救全車的英雄行為。' },
+      { text: '忍不住低聲驚呼一聲「哇靠」，隨後尷尬地對旁邊乘客笑笑', delta: -4, feedback: '旁邊阿嬤被你突然一聲「哇靠」嚇得差點心臟病發，轉頭用看怪人的眼神盯著你！' },
+      { text: '嚇得手一抖把手機甩飛出去，手機在車廂地板上滑行兩公尺', delta: -6, feedback: '手機滑進對面乘客腳下，你彎腰鑽過人群撿手機，螢幕還裂了一條線，社死指數爆表！' },
+      { text: '趕快摘下耳機確認剛才自己有沒有叫出聲，同時環顧四周反應', delta: -2, feedback: '摘下耳機瞬間手機音量外放了半秒詭異音效，反而引來周圍乘客的側目。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '淡水線高架段的「強風晃動」',
+    desc: '列車駛出圓山站進入高架段，外頭刮起東北季風，列車在軌道上左右搖晃幅度變大，你正站在車廂中間沒有拉環的位置。',
+    options: [
+      { text: '雙腳張開與肩同寬呈微前後步站姿，降低重心隨列車律動微調', delta: 2, feedback: '北捷無扶手站立神技！前後弓箭步能完美抵銷列車加減速與左右晃動的慣性。' },
+      { text: '雙腳併攏站直並夾緊大腿肌肉，靠核心力量維持身體垂直', delta: -4, feedback: '雙腳併攏左右力臂為零，高架段一陣側風吹來，你像不倒翁一樣直接往旁邊倒過去！' },
+      { text: '伸手搭在旁邊同樣站著的陌生人肩膀上，借力穩住自己的重心', delta: -6, feedback: '隨便把手搭在陌生人肩膀上，對方瞬間轉頭大喝「你在幹嘛！」，場面極度失控！' },
+      { text: '半蹲下來雙手扶住自己的膝蓋，把重心降到最低撐過高架段', delta: -2, feedback: '在擁擠車廂突然半蹲扶膝蓋，旁邊的人還以為你肚子痛快暈
