@@ -1,0 +1,1531 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>台北捷運生存模擬器 | 地獄盲測版</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+    body {
+      font-family: 'Noto Sans TC', sans-serif;
+      background-color: #0b0f19;
+      color: #f1f5f9;
+      user-select: none;
+    }
+    .mrt-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .mrt-scroll::-webkit-scrollbar-track { background: #1e293b; }
+    .mrt-scroll::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+    @keyframes trainShake {
+      0%, 100% { transform: translateY(0px); }
+      25% { transform: translateY(-1.5px); }
+      75% { transform: translateY(1.5px); }
+    }
+    .train-running { animation: trainShake 0.45s infinite ease-in-out; }
+    @keyframes floatPop {
+      0% { opacity: 1; transform: translateY(0) scale(1); }
+      100% { opacity: 0; transform: translateY(-32px) scale(1.15); }
+    }
+    .float-pop { animation: floatPop 1.1s forwards ease-out; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-slate-900/95 border-b border-slate-800 sticky top-0 z-30 backdrop-blur">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 via-emerald-500 to-rose-600 flex items-center justify-center font-black text-white text-lg shadow-lg">
+          北捷
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-black text-lg tracking-wide text-white">台北捷運生存模擬器</h1>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-rose-600/20 text-rose-400 border border-rose-500/40">地獄盲測版</span>
+          </div>
+          <p class="text-xs text-slate-400">初始 0 點耐力｜無提示偽裝選項｜雙倍扣分懲罰</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <button id="soundToggle" type="button" onclick="toggleSound()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 border border-slate-700 transition">
+          🔊 音效：開
+        </button>
+        <div class="flex items-center gap-2 bg-amber-500/10 border border-amber-500/30 px-3.5 py-1.5 rounded-xl">
+          <span class="text-amber-400 text-base">🪙</span>
+          <span class="text-xs text-amber-200/80">悠遊金幣</span>
+          <span id="coinDisplay" class="font-black text-amber-400 text-base">0</span>
+        </div>
+        <button type="button" onclick="openGachaModal()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black text-xs shadow-lg shadow-orange-950/50 transition flex items-center gap-1.5">
+          <span>🎰 通勤神器轉蛋</span>
+          <span id="ownedCountBadge" class="bg-slate-950/30 text-white px-1.5 py-0.5 rounded text-[10px]">0/18</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主內容區 -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
+
+    <!-- 畫面 1：路線規劃與裝備設定 -->
+    <section id="setupScreen" class="space-y-6">
+      <div class="bg-gradient-to-r from-rose-950/70 via-slate-900 to-slate-900 border border-rose-800/50 rounded-2xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 text-rose-400 font-bold text-sm">
+            <span>⚠️ 地獄生存規則說明</span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            出發時耐力為 <strong class="text-white">0 點</strong>（途中最低可透支至 <strong class="text-rose-400">-5 點</strong>，低於 -5 點立即精神崩潰淘汰；抵達終點時必須 <strong class="text-emerald-400">&gt; 0 點</strong> 才算生存）。
+            每題 4 個選項皆經過偽裝且無明顯提示，<strong class="text-amber-300">僅 1 個符合台北老司機潛規則（+2~+3 點）</strong>，其餘皆為直覺陷阱（<strong class="text-rose-400">扣 2~6 點</strong>）。
+          </p>
+        </div>
+        <div class="shrink-0 flex gap-2">
+          <button type="button" onclick="pickRandomRoute(false)" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-200 transition">
+            🎲 隨機短程
+          </button>
+          <button type="button" onclick="pickRandomRoute(true)" class="px-3 py-2 rounded-xl bg-rose-900/50 hover:bg-rose-800/60 border border-rose-600/50 text-xs font-bold text-rose-200 transition">
+            🔥 隨機地獄長途
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <h2 class="font-bold text-base text-white flex items-center gap-2">
+              <span>🚇 選擇乘車區間</span>
+            </h2>
+            <span class="text-xs text-slate-400">支援五條主線自動轉乘計算</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="space-y-2 bg-slate-950/60 p-3.5 rounded-xl border border-slate-800">
+              <label for="startStationSelect" class="text-xs font-bold text-emerald-400 block">起點站 (進站刷卡)</label>
+              <select id="startLineSelect" onchange="populateStations('start')" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"></select>
+              <select id="startStationSelect" onchange="updateRoutePreview()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm font-bold text-white focus:outline-none focus:border-emerald-500"></select>
+            </div>
+
+            <div class="space-y-2 bg-slate-950/60 p-3.5 rounded-xl border border-slate-800">
+              <label for="endStationSelect" class="text-xs font-bold text-rose-400 block">終點站 (出站目標)</label>
+              <select id="endLineSelect" onchange="populateStations('end')" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500"></select>
+              <select id="endStationSelect" onchange="updateRoutePreview()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm font-bold text-white focus:outline-none focus:border-rose-500"></select>
+            </div>
+          </div>
+
+          <div id="routePreviewBox" class="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3"></div>
+
+          <button id="startTripBtn" type="button" onclick="startJourney()" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-base shadow-lg shadow-emerald-950/50 transition tracking-wide">
+            嗶卡進站，開始通勤挑戰
+          </button>
+        </div>
+
+        <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between space-y-4">
+          <div class="space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h2 class="font-bold text-base text-white">🎒 隨身通勤裝備 (最多 3 件)</h2>
+              <span id="equippedCountText" class="text-xs font-bold text-amber-400">已裝備 0 / 3</span>
+            </div>
+            <p class="text-xs text-slate-400">透過右上角「通勤神器轉蛋」獲得道具，點擊下方已擁有道具即可裝備或卸下。</p>
+            <div id="equippedSlots" class="grid grid-cols-3 gap-2"></div>
+            <div class="pt-2">
+              <div class="text-xs font-bold text-slate-300 mb-2">我的道具庫：</div>
+              <div id="inventoryList" class="max-h-56 overflow-y-auto mrt-scroll space-y-2 pr-1"></div>
+            </div>
+          </div>
+
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3 text-xs text-slate-400">
+            💡 <strong class="text-slate-200">生存提示：</strong>在北捷，「不要多管閒事、不要擋路、不要製造聲音、善用車門兩側與轉乘動線」往往比熱心雞婆更能活到終點。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 畫面 2：捷運搭乘進行中 -->
+    <section id="journeyScreen" class="hidden space-y-5">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3">
+            <div id="currentLineBadge" class="px-3 py-1.5 rounded-lg font-black text-xs text-white bg-blue-600 shadow">
+              板南線 BL
+            </div>
+            <div>
+              <div class="text-xs text-slate-400">目前行經車站 (<span id="stepProgressText">1 / 10</span>)</div>
+              <div class="flex items-center gap-2">
+                <span id="currentStationName" class="text-xl font-black text-white">台北車站</span>
+                <span id="transferTag" class="hidden text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">轉乘站</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-4 bg-slate-950 px-4 py-2.5 rounded-xl border border-slate-800 relative">
+            <div>
+              <div class="text-[11px] text-slate-400 flex items-center gap-1.5">
+                <span>精神耐力值</span>
+                <span class="text-slate-500">|</span>
+                <span class="text-rose-400 font-bold">崩潰線: -5</span>
+              </div>
+              <div class="flex items-baseline gap-1.5">
+                <span id="hpValueText" class="text-2xl font-black text-white">0</span>
+                <span class="text-xs text-slate-400">/ 上限 <span id="maxHpText" class="font-bold text-emerald-400">10</span></span>
+              </div>
+            </div>
+            <div id="hpPopContainer" class="absolute -top-3 right-3 pointer-events-none"></div>
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <div class="w-full h-3 bg-slate-950 rounded-full overflow-hidden border border-slate-800 relative flex">
+            <div id="negBarWrapper" class="h-full bg-rose-950/60 border-r border-slate-600 relative" style="width: 33.33%;">
+              <div id="negHpBar" class="h-full bg-rose-500 transition-all duration-300 ml-auto" style="width: 0%;"></div>
+            </div>
+            <div id="posBarWrapper" class="h-full bg-slate-900 relative" style="width: 66.67%;">
+              <div id="posHpBar" class="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-300" style="width: 0%;"></div>
+            </div>
+          </div>
+          <div class="flex justify-between text-[10px] text-slate-500 font-mono">
+            <span>-5 (精神崩潰)</span>
+            <span class="text-slate-300 font-bold">0 (及格底線)</span>
+            <span id="maxHpLabel" class="text-emerald-400">+10 (SSS 滿點)</span>
+          </div>
+        </div>
+
+        <div id="stationDotsTrack" class="flex items-center gap-1.5 overflow-x-auto mrt-scroll pb-1"></div>
+      </div>
+
+      <div id="activeItemsBar" class="flex flex-wrap items-center gap-2"></div>
+
+      <div id="eventCard" class="bg-slate-900 border border-slate-700/80 rounded-2xl p-6 shadow-2xl space-y-5 relative overflow-hidden">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span id="eventTypeBadge" class="px-2.5 py-1 rounded-md text-xs font-black bg-slate-800 text-slate-300 border border-slate-700">
+              日常觀察
+            </span>
+            <span id="eventIdTag" class="text-xs text-slate-500 font-mono">#001</span>
+          </div>
+          <span class="text-xs text-slate-400 train-running">🚃 列車行駛中... 請憑直覺選擇應對方式</span>
+        </div>
+
+        <div class="space-y-2">
+          <h3 id="eventTitle" class="text-xl font-black text-white leading-snug">事件標題</h3>
+          <p id="eventDesc" class="text-sm sm:text-base text-slate-300 leading-relaxed bg-slate-950/70 p-4 rounded-xl border border-slate-800/80">
+            事件詳細描述...
+          </p>
+        </div>
+
+        <div id="optionsContainer" class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1"></div>
+
+        <div id="outcomePanel" class="hidden rounded-xl p-4 border space-y-3 transition-all">
+          <div class="flex items-start justify-between gap-3">
+            <div class="space-y-1">
+              <div id="outcomeHeader" class="font-black text-base">結果標題</div>
+              <p id="outcomeText" class="text-sm text-slate-200 leading-relaxed"></p>
+              <p id="itemTriggerLog" class="text-xs text-amber-300 font-medium hidden"></p>
+            </div>
+            <div id="outcomeDeltaBadge" class="px-3 py-1.5 rounded-lg font-black text-lg shrink-0">
+              +2
+            </div>
+          </div>
+          <div class="flex justify-end">
+            <button id="nextStationBtn" type="button" onclick="proceedNextStep()" class="px-6 py-2.5 rounded-xl bg-white text-slate-950 hover:bg-slate-200 font-black text-sm shadow transition">
+              前往下一站 ➔
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 畫面 3：結算畫面 -->
+    <section id="resultScreen" class="hidden max-w-2xl mx-auto">
+      <div class="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 text-center space-y-6 shadow-2xl">
+        <div id="resultStatusTag" class="inline-block px-3 py-1 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+          順利出站
+        </div>
+
+        <div class="space-y-1">
+          <div id="resultRank" class="text-6xl sm:text-7xl font-black tracking-tighter text-transparent bg-clip-text bg-gradient-to-b from-amber-200 via-amber-400 to-orange-600">
+            SSS
+          </div>
+          <h2 id="resultTitle" class="text-xl font-black text-white">純正天龍國捷運之神</h2>
+          <p id="resultSubtitle" class="text-xs text-slate-400">從 台北車站 到 市政府 (共 6 站)</p>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3 bg-slate-950 p-4 rounded-2xl border border-slate-800">
+          <div>
+            <div class="text-[11px] text-slate-400">最終耐力 / 上限</div>
+            <div id="resultHpSummary" class="text-lg font-black text-white mt-0.5">10 / 10</div>
+          </div>
+          <div>
+            <div class="text-[11px] text-slate-400">距離滿血差距</div>
+            <div id="resultDiffSummary" class="text-lg font-black text-cyan-400 mt-0.5">0 點</div>
+          </div>
+          <div>
+            <div class="text-[11px] text-slate-400">獲得悠遊金幣</div>
+            <div id="resultCoinsEarned" class="text-lg font-black text-amber-400 mt-0.5">+1 🪙</div>
+          </div>
+        </div>
+
+        <div id="rewardBreakdownBox" class="text-left bg-slate-950/70 border border-slate-800 rounded-xl p-4 text-xs text-slate-300 space-y-1"></div>
+
+        <div class="text-left space-y-2">
+          <div class="text-xs font-bold text-slate-400">本次通勤關鍵紀錄：</div>
+          <div id="journeyLogList" class="max-h-44 overflow-y-auto mrt-scroll space-y-1.5 pr-1 text-xs"></div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-3 pt-2">
+          <button type="button" onclick="resetToSetup()" class="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm transition">
+            再次搭乘捷運
+          </button>
+          <button type="button" onclick="openGachaModal()" class="flex-1 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm transition">
+            🎰 前往抽通勤神器
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 轉蛋機彈窗 -->
+  <div id="gachaModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-2xl w-full p-6 space-y-5 shadow-2xl max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <h3 class="text-lg font-black text-white flex items-center gap-2">
+            <span>🎰 台北通勤神器轉蛋機</span>
+            <span class="text-xs font-normal text-amber-400">(1 枚金幣 / 抽)</span>
+          </h3>
+          <p class="text-xs text-slate-400">道具可被動減傷、反轉失誤，或主動回血！重複抽到將退還 0.5 枚金幣。</p>
+        </div>
+        <button type="button" onclick="closeGachaModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold">✕</button>
+      </div>
+
+      <div class="bg-slate-950 border border-slate-800 rounded-2xl p-5 text-center space-y-3">
+        <div id="gachaResultDisplay" class="min-h-[84px] flex flex-col items-center justify-center">
+          <p class="text-sm text-slate-400">目前持有 <strong id="modalCoinCount" class="text-amber-400">0</strong> 枚悠遊金幣</p>
+          <p class="text-xs text-slate-500 mt-1">通關獲得 S / SS / SSS 評價即可賺取金幣</p>
+        </div>
+        <button id="pullGachaBtn" type="button" onclick="pullGacha()" class="px-8 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black text-sm shadow-lg transition">
+          投入 1 枚金幣抽取神器
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto mrt-scroll pr-1">
+        <div class="text-xs font-bold text-slate-400 mb-2">全 18 種通勤神器圖鑑：</div>
+        <div id="gachaCatalogGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const MRT_LINES = {
+  BL: {
+    name: '板南線 (藍線)',
+    short: 'BL',
+    color: '#0070bd',
+    stations: ['頂埔','永寧','土城','海山','亞東醫院','府中','板橋','新埔','江子翠','龍山寺','西門','台北車站','善導寺','忠孝新生','忠孝復興','忠孝敦化','國父紀念館','市政府','永春','後山埤','昆陽','南港','南港展覽館']
+  },
+  R: {
+    name: '淡水信義線 (紅線)',
+    short: 'R',
+    color: '#e3002c',
+    stations: ['淡水','紅樹林','竹圍','關渡','忠義','復興崗','北投','奇岩','唭哩岸','石牌','明德','芝山','士林','劍潭','圓山','民權西路','雙連','中山','台北車站','台大醫院','中正紀念堂','東門','大安森林公園','大安','信義安和','台北101/世貿','象山']
+  },
+  G: {
+    name: '松山新店線 (綠線)',
+    short: 'G',
+    color: '#008659',
+    stations: ['新店','新店區公所','七張','大坪林','景美','萬隆','公館','台電大樓','古亭','中正紀念堂','小南門','西門','北門','中山','松江南京','南京復興','台北小巨蛋','南京三民','松山']
+  },
+  O: {
+    name: '中和新蘆線 (橘線)',
+    short: 'O',
+    color: '#f8b61c',
+    stations: ['南勢角','景安','永安市場','頂溪','古亭','東門','忠孝新生','松江南京','行天宮','中山國小','民權西路','大橋頭','台北橋','菜寮','三重','先嗇宮','頭前庄','新莊','輔大','丹鳳','迴龍']
+  },
+  BR: {
+    name: '文湖線 (棕線)',
+    short: 'BR',
+    color: '#c48c31',
+    stations: ['動物園','木柵','萬芳社區','萬芳醫院','辛亥','麟光','六張犁','科技大樓','大安','忠孝復興','南京復興','中山國中','松山機場','大直','劍南路','西湖','港墘','文德','內湖','大湖公園','葫洲','東湖','南港軟體園區','南港展覽館']
+  }
+};
+
+function buildMrtGraph() {
+  const adj = {};
+  const stationLines = {};
+  for (const [lineCode, lineData] of Object.entries(MRT_LINES)) {
+    lineData.stations.forEach((st, idx) => {
+      if (!adj[st]) adj[st] = [];
+      if (!stationLines[st]) stationLines[st] = [];
+      if (!stationLines[st].includes(lineCode)) stationLines[st].push(lineCode);
+      if (idx > 0) {
+        const prev = lineData.stations[idx - 1];
+        adj[st].push({ node: prev, line: lineCode });
+        adj[prev].push({ node: st, line: lineCode });
+      }
+    });
+  }
+  return { adj, stationLines };
+}
+
+const { adj: MRT_ADJ, stationLines: STATION_LINES } = buildMrtGraph();
+
+function findShortestPath(start, end) {
+  if (!start || !end) return [];
+  if (start === end) return [{ station: start, line: STATION_LINES[start][0], isTransfer: false }];
+  const queue = [[{ station: start, line: null }]];
+  const visited = new Set([start]);
+
+  while (queue.length > 0) {
+    const path = queue.shift();
+    const curr = path[path.length - 1].station;
+    if (curr === end) {
+      if (path.length > 1) path[0].line = path[1].line;
+      for (let i = 1; i < path.length; i++) {
+        path[i].isTransfer = (i > 1 && path[i].line !== path[i - 1].line);
+      }
+      return path;
+    }
+    for (const edge of (MRT_ADJ[curr] || [])) {
+      if (!visited.has(edge.node)) {
+        visited.add(edge.node);
+        queue.push([...path, { station: edge.node, line: edge.line }]);
+      }
+    }
+  }
+  return [];
+}
+
+const RAW_EVENTS = [
+  {
+    type: 'minor',
+    title: '早高峰電扶梯左側的微妙氛圍',
+    desc: '上午 8:25 的忠孝復興站轉乘電扶梯，右側已排滿站立乘客，左側空出通道但後方暫時沒人走上來，你剛踏上電扶梯。',
+    options: [
+      { text: '直接靠右側排隊隊伍後方站定，即使多等幾秒也不站左側', delta: 2, feedback: '老司機鐵則！尖峰時段站左側幾乎必遭後方趕時間通勤族的眼神凌遲與借過連發。' },
+      { text: '趁左側沒人直接站上去，並扶好扶手準備隨時讓人', delta: -4, feedback: '不到三秒後方就衝來三位狂奔轉乘的上班族，你在眾目睽睽下尷尬側身擠進右排，精神壓力暴增！' },
+      { text: '走上左側後不疾不徐地向上步行，維持一般散步速度', delta: -2, feedback: '在台北早高峰的電扶梯左側用散步速度走，比站著不動更容易引來後方急躁的嘖嘖聲。' },
+      { text: '站在電扶梯入口處觀察五秒，等左側有人走再決定站哪邊', delta: -4, feedback: '停在電扶梯入口猶豫直接堵死後方人流，瞬間被後面的人推擠並碎念「不要擋在入口」。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '車門開啟瞬間的月台攻防',
+    desc: '列車停靠西門站，車門即將打開。你站在車廂正中央，需要下車，而月台門兩側已經擠滿準備衝進來的學生。',
+    options: [
+      { text: '門開前微側身並低聲說借過，順著下車人流中心線往外走', delta: 2, feedback: '精準卡位！沿著車門中線穩定移動，既不會被兩側準備上車的人夾擊，也不會發生碰撞。' },
+      { text: '等月台兩側準備上車的人先讓開一條路，再邁步走出車廂', delta: -4, feedback: '西門站的學生群根本不會主動讓路，你一猶豫就被湧入的人潮頂回車廂深處，差點沒下成車！' },
+      { text: '雙手護在胸前並加快腳步，趕在月台第一排動身前衝出去', delta: -2, feedback: '你衝太快直接撞上同樣急著下車的阿伯，兩人背包勾在一起差點雙雙跌倒。' },
+      { text: '往車門最右側邊緣靠過去，貼著門框縫隙側身鑽出車廂', delta: -4, feedback: '門框兩側正是月台排隊第一排的站位，你一貼過去立刻與排頭面對面卡死。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '博愛座旁的空位抉擇',
+    desc: '下班尖峰車廂擁擠，唯獨深藍色的博愛座還空著一個位置。你站了一整天腳底板發麻，旁邊站著幾位滑手機的年輕人。',
+    options: [
+      { text: '繼續站在車門旁的立柱邊滑手機，把位子留給需要的人', delta: 2, feedback: '明智之舉！尖峰時段坐博愛座必須全程保持高度警戒掃描車門，精神消耗遠比站著還大。' },
+      { text: '確認周圍沒有老弱婦孺後坐下，並把背包抱在胸前閉目養神', delta: -4, feedback: '剛閉眼兩站，睜眼發現面前站著一位拄拐杖的長輩與兩位盯著你的乘客，氣氛瞬間凍結。' },
+      { text: '坐下後全程盯著車門方向，只要有人上車就準備立刻起身', delta: -2, feedback: '雖然你有警覺心，但每站開門都像驚弓之鳥般彈起張望，抵達時精神反而更疲憊。' },
+      { text: '先坐下來休息兩站，等快到轉乘大站前再主動站起來', delta: -4, feedback: '才剛坐下不到三十秒，一位抱著嬰兒的媽媽就從隔壁車廂走過來，你只好狼狽起身。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '車廂內的後背包陣法',
+    desc: '列車進入市政府站，人潮不斷湧入，你背著一個裝有筆電的硬殼後背包，感覺後方有人不斷頂到你的背包。',
+    options: [
+      { text: '趁人潮移動的空隙將背包卸下，改為手提或抱在胸前', delta: 2, feedback: '標準北捷素養！把後背包改為手提或前背，立刻釋放出半個人的空間，周圍乘客投來感謝目光。' },
+      { text: '往車廂中央再走兩步，讓背部貼緊中央立柱減少佔用空間', delta: -4, feedback: '背著硬殼背包靠立柱直接把整根柱子霸佔，旁邊想抓扶手的上班族完全沒地方握。' },
+      { text: '轉身向後方頂到背包的乘客點頭示意，並把雙肩背帶拉緊', delta: -2, feedback: '拉緊背帶只讓背包更硬挺，列車一煞車你的背包依然像龜殼一樣撞進後方乘客胸口。' },
+      { text: '維持原姿勢站穩，將重心往前傾讓背包盡量遠離後方乘客', delta: -4, feedback: '重心前傾撐不到一站小腿就抽筋，列車起步時重心不穩直接往後仰撞成一團。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '手機藍牙突然斷線的瞬間',
+    desc: '你在安靜的清晨車廂內戴著耳機看短影音，突然發現聲音變得很立體——藍牙斷線，手機喇叭正大聲播放魔性洗腦配樂。',
+    options: [
+      { text: '直接按下電源鍵鎖定螢幕，再將手機放進口袋不再拿出來', delta: 2, feedback: '最快止血！鎖屏瞬間強制中斷所有媒體音訊，隨後裝作若無其事看車門上方路線圖，完美化解社死。' },
+      { text: '立刻連續按壓側邊音量減鍵，直到螢幕顯示靜音圖示為止', delta: -2, feedback: '按音量鍵至少花了一點五秒，魔性笑聲已經迴盪半節車廂，好幾個人轉頭看你。' },
+      { text: '迅速打開手機控制中心關閉藍牙，並點擊影片上的暫停鈕', delta: -4, feedback: '慌亂中手指點歪，不但沒按到暫停反而把影片點成全螢幕放大，音量繼續放送三秒！' },
+      { text: '把耳機拔下來確認電量，同時低頭小聲說一聲不好意思', delta: -4, feedback: '在極度安靜的台北捷運車廂突然開口道歉，反而讓原本沒注意到的人全部抬頭行注目禮。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '台北車站的地下迷宮轉乘',
+    desc: '你從淡水信義線下車，要轉乘板南線往南港方向，正值下班尖峰，月台與樓梯口黑壓壓一片人海。',
+    options: [
+      { text: '不跟隨大部隊擠中央電扶梯，改走月台尾端的樓梯通道上樓', delta: 2, feedback: '內行人路線！台北車站月台兩端的樓梯人潮永遠比中央電扶梯少一半，三十秒輕鬆完成轉乘。' },
+      { text: '跟著人群排進中央最寬的電扶梯隊伍，順著人流慢慢移動', delta: -2, feedback: '光是在月台排隊上電扶梯就耗了整整四分鐘，眼睜睜看著兩班板南線列車開走。' },
+      { text: '快步穿越月台人群，從電扶梯隊伍最外側的縫隙切入排隊', delta: -4, feedback: '切入排隊動線立刻引發旁邊上班族不滿，被冷冷嗆了一句「後面排隊好嗎」。' },
+      { text: '先搭反方向電扶梯到大廳層刷卡區旁，再從另一側樓梯下去', delta: -4, feedback: '大廳層此時也擠滿高鐵與台鐵轉乘旅客，你繞了一大圈反而多花了六分鐘。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '車門關閉警示音的最後三秒',
+    desc: '你剛跑下月台階梯，眼前的列車車門正響起「嗶、嗶、嗶」的關門警示音，車廂內看起來還有站立空間。',
+    options: [
+      { text: '在黃線後方煞住腳步停下，直接站在門前當下一班車的排頭', delta: 2, feedback: '台北人基本常識：北捷班距只有 2 到 4 分鐘，硬衝車門不但危險，被夾到還會成為全車焦點。' },
+      { text: '加快最後兩步在車門合攏前側身擠入，並迅速往車廂內部移動', delta: -4, feedback: '感應器偵測到異物，車門重新彈開並發出刺耳警報，全車廂數十雙眼睛同時射向你！' },
+      { text: '伸手輕擋一下門邊橡膠條，確認不會夾傷後再快步走進車廂', delta: -6, feedback: '用手擋門直接觸發列車安全機制延誤發車，月台保全立刻吹哨走過來關切，扣分慘重！' },
+      { text: '貼近車門玻璃觀察車長是否還在探頭，若還沒關好就立刻上車', delta: -2, feedback: '你貼在門前猶豫的模樣讓後方衝刺的路人誤以為你要上車，結果兩人差點在門前追撞。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '飲食禁止線前的最後一口珍奶',
+    desc: '你手裡拿著剛買的半杯珍珠奶茶準備進站，腳步剛跨過地面上的黃色「禁止飲食線」，突然發現吸管裡還有一顆珍珠。',
+    options: [
+      { text: '立刻退回黃線外側，等把嘴裡的珍珠嚼完吞下再重新進站', delta: 2, feedback: '警覺性滿分！北捷黃線內連嚼口香糖、含喉糖、喝白開水都算違規，退回線外最安全。' },
+      { text: '趁還沒過閘門趕快把這口吞下去，隨手把杯子放進側背包裡', delta: -4, feedback: '你吞嚥的動作正好被站在閘門旁的捷運警察看個正著，當場被請到一旁開立勸導單！' },
+      { text: '直接吐進隨身面紙裡包好，低頭快速刷卡通過驗票閘門', delta: -2, feedback: '雖然沒被開單，但手忙腳亂找面紙又吐珍珠的樣子狼狽不堪，還差點把飲料打翻。' },
+      { text: '含在嘴裡不要動，等走出出口刷卡出站後再慢慢嚼完', delta: -4, feedback: '結果你搭了五站才出站，全程嘴裡含著一顆珍珠連口水都不敢吞，痛苦指數破表。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '文湖線高架車廂的烈日與冷氣',
+    desc: '下午兩點搭乘文湖線前往內湖，你幸運搶到第一節車廂前排座位，但西曬太陽直射進來，車廂冷氣卻突然變弱。',
+    options: [
+      { text: '起身走到車廂中段靠近出風口的位置站立，避開前後端玻璃', delta: 2, feedback: '懂搭文湖線！文湖線車廂小、前後端玻璃西曬極強，中段出風口才是真正的避暑勝地。' },
+      { text: '拉下前擋風玻璃的遮陽簾，繼續坐在原位吹微弱的冷氣', delta: -4, feedback: '文湖線無人駕駛車頭根本沒有遮陽簾可以拉！你在前排被曬得滿頭大汗。' },
+      { text: '拿出隨身摺疊傘撐在腿上遮擋陽光，繼續享受難得的座位', delta: -4, feedback: '在狹窄的文湖線車廂撐傘直接戳到旁邊乘客的膝蓋，引來一陣白眼。' },
+      { text: '走到車廂連接處的通道站著，那裡的通風通常比較涼爽', delta: -2, feedback: '文湖線各節車廂之間是完全獨立不相通的，你走到盡頭只撞見一堵實心玻璃牆。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '雨天濕答答的長柄雨傘',
+    desc: '台北午後雷陣雨剛停，你收起滴水的長柄雨傘走進人潮擁擠的車廂，地面已經變得十分濕滑。',
+    options: [
+      { text: '將雨傘垂直立在自己雙腳正中間，雙手握住傘柄不讓它晃動', delta: 2, feedback: '滿分細節！把雨傘夾在雙腳之間垂直固定，既不會弄濕別人的褲管，也不會變成絆倒人的凶器。' },
+      { text: '把雨傘掛在自己的手腕上，雙手空出來滑手機並抓緊吊環', delta: -4, feedback: '列車一轉彎，掛在手腕上的濕雨傘像鐘擺一樣甩出去，直接在旁邊女孩的白褲子上畫出一道水痕！' },
+      { text: '將雨傘斜靠在車門旁的玻璃隔板上，自己站在旁邊扶著', delta: -4, feedback: '列車進站煞車時雨傘順著玻璃滑倒在地上，差點絆倒剛上車的阿嬤。' },
+      { text: '把雨傘平放在隨身托特包上方，用雙手抱在胸前隔離水氣', delta: -2, feedback: '雨水順著傘尖一路滴進你自己的托特包裡，裡面的文件與行動電源全遭殃。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '月台候車排隊線的模糊地帶',
+    desc: '忠孝新生站月台地上畫著兩條斜向排隊線，左側排了六個人，右側只排了兩個人，但右側線條前方緊貼著玻璃圍欄。',
+    options: [
+      { text: '直接排進只有兩人的右側隊伍，因為兩條線都是合法上車排隊區', delta: 2, feedback: '觀察入微！北捷月台門兩側皆有左右雙排設計，許多外地人不敢排靠圍欄那側，其實這才是隱藏快速通關！' },
+      { text: '跟著排在左側六人隊伍後方，避免被誤會是在插隊', delta: -2, feedback: '看著右側兩個人輕鬆先上車，你因為人數過多被迫多等下一班列車。' },
+      { text: '站在兩條排隊線正中間的空白處，等車門開了再看哪邊快', delta: -4, feedback: '門一開左右兩排同時往中間合流，你直接被夾在正中央動彈不得。' },
+      { text: '往旁邊移動一個車門，尋找兩側都沒有人排隊的空門', delta: -4, feedback: '走到下一個門才發現那是無障礙輪椅專用候車區，後方立刻湧上推嬰兒車的家長。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '宵夜時段的鹽酥雞香氣攻擊',
+    desc: '晚上十一點的板南線車廂，你旁邊坐著一位提著熱騰騰鹽酥雞的大哥，濃郁的九層塔與蒜香味正瘋狂刺激你的味蕾。',
+    options: [
+      { text: '默默戴上口罩並把目光轉向手機螢幕，假裝完全沒聞到', delta: 2, feedback: '成熟台北人的自我修養！既然對方沒在車廂內偷吃，戴上口罩隔離氣味就是最高效的防禦。' },
+      { text: '往旁邊移動一個座位拉開距離，並用手在鼻子前輕輕搧風', delta: -4, feedback: '搧風動作太具挑釁意味，大哥斜眼瞪了你一下，反而把紙袋抱得更靠近你這邊。' },
+      { text: '打開手機外放一段美食吃播影片，用視覺來抵銷嗅覺的飢餓', delta: -4, feedback: '在車廂開外放本身就是大忌，還沒看兩秒就被旁邊乘客制止，飢餓感也完全沒減少。' },
+      { text: '深呼吸一口氣享受免費香氣，順便搜尋待會出站要買哪一家', delta: -2, feedback: '吸了太多油煙與蒜味，下車後發現自己整件外套都是鹹酥雞味，餓到直接多花兩百塊買宵夜。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '閘門刷卡顯示餘額不足的瞬間',
+    desc: '下班人潮洶湧的市政府站出站閘門前，你刷悠遊卡卻發出「噹！」的一聲，螢幕顯示「餘額不足 -12 元」，後方排了十幾個人。',
+    options: [
+      { text: '立刻往側邊跨出閘門通道，把卡交給旁邊的詢問處人員補票', delta: 2, feedback: '標準動作！一秒退出通道不擋路，去詢問處或自動加值機處理，後方的台北人會在心裡給你按讚。' },
+      { text: '站在原地再多刷兩次確認是不是感應不良，有時重刷就會過', delta: -4, feedback: '連續刷三次發出三聲「噹！」，後方上班族集體發出不耐煩的嘆氣聲，壓力山大！' },
+      { text: '迅速從皮夾抽出另一張信用卡或一卡通，直接補刷出站', delta: -4, feedback: '你用另一張沒有進站紀錄的卡片刷出站閘門，直接把整台閘門刷到鎖死報錯！' },
+      { text: '轉身向後方排隊的人借過，倒退走回加值機完成儲值再來', delta: -2, feedback: '逆向穿過密集排隊人潮倒退走，花了好一番功夫才擠出來，滿頭大汗。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '冷氣出風口正下方的冰河時期',
+    desc: '盛夏午後你滿身大汗衝進淡水信義線車廂，剛好站在天花板冷氣出風口正下方，不到兩分鐘汗水變冰水，冷到開始發抖。',
+    options: [
+      { text: '往車廂兩端沒有出風口的玻璃隔板旁移動，或換到弱冷車廂', delta: 2, feedback: '北捷冷氣不是開玩笑的！往車廂連接處移動或切換至弱冷車廂，立刻脫離冷凍庫。' },
+      { text: '把隨身背包抱在胸前擋住冷風，原地搓揉手臂撐過這幾站', delta: -2, feedback: '冷風是從頭頂正上方直灌天靈蓋的，抱背包在胸前完全擋不住，下車直接小感冒。' },
+      { text: '按壓車門旁的對講機按鈕，請司機員稍微調高本車廂空調溫度', delta: -6, feedback: '對講機是緊急通報專用！司機員在無線電裡嚴肅告知空調為全車統一設定，全車都在看你。' },
+      { text: '走到博愛座旁邊站著，那裡的出風口通常有特別調弱', delta: -4, feedback: '博愛座上方的出風口一樣強勁，而且你站在博愛座前還會帶給坐著的人無形壓力。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '對面乘客手機鏡頭的角度',
+    desc: '你坐在座位上低頭滑手機，餘光發現斜對面乘客舉起手機，鏡頭方向似乎正對著你這邊，螢幕亮光閃了一下。',
+    options: [
+      { text: '把身體微轉向車窗方向，拿起隨身物品或手部自然遮擋視線', delta: 2, feedback: '冷靜且高情商！先轉換角度阻斷拍攝畫面並觀察，避免在沒有證據前直接衝突。' },
+      { text: '立刻起身走過去大聲質問對方剛才是不是在偷拍，要求刪照片', delta: -4, feedback: '結果對方螢幕上顯示的是自拍美顏濾鏡，她只是在喬角度自拍，整節車廂氣氛瞬間尷尬到極點！' },
+      { text: '同樣舉起手機對著對方拍一張照反制，讓對方知道你發現了', delta: -4, feedback: '如果對方真的在自拍或看影片，你直接對著人拍反而讓自己變成涉嫌偷拍的那一方！' },
+      { text: '低下頭把帽子拉低，繼續滑手機假裝沒有察覺到任何異狀', delta: -2, feedback: '萬一對方真的在拍搞笑短影音或偷拍，你完全沒做任何遮擋，心裡越想越毛。' }
+    ]
+  },
+  {
+    type: 'minor',
+    title: '中和新蘆線的「往迴龍」與「往蘆洲」',
+    desc: '你在忠孝新生站準備搭橘線去三重，看到一班列車進站，車頭跑馬燈寫著「往蘆洲」，你沒有多想就準備跨步上車。',
+    options: [
+      { text: '立刻收腳停在月台上，等下一班顯示「往迴龍」的列車再上車', delta: 2, feedback: '差點搭錯！大橋頭站之後才會分岔，三重、新莊、輔大都在「往迴龍」支線上，搭往蘆洲會直接過橋去三重國小！' },
+      { text: '先上車吹冷氣，反正到大橋頭站之前兩條線走的路線都一樣', delta: -2, feedback: '結果你滑手機滑過頭，回神時列車已經開在去三重國小的路上，多浪費了十分鐘回頭！' },
+      { text: '上車後問旁邊的乘客這班車有沒有到三重站，確認後再決定', delta: -4, feedback: '剛問完車門就關了，旁邊的台北人一臉同情地告訴你：「這班往蘆洲，你大橋頭就要下車換車喔」。' },
+      { text: '這班車有到三重站，直接找位子坐下並設定到站鬧鐘提醒', delta: -4, feedback: '完全記錯路線！三重站屬於新莊線（往迴龍），並不在蘆洲線上，直接坐過頭。' }
+    ]
+  },
+  {
+    type: 'major',
+    title: '【重大突發】車廂內有人突然昏倒抽搐',
+    desc: '列車行駛在隧道中，前方三公尺處一位中年男性突然臉色發白、雙眼上吊並重重倒在車廂地板上抽搐，周圍乘客一陣驚呼退開。',
+    options: [
+      { text: '立即按壓車門旁緊急通話鈕通報司機員，並協助維持患者周圍空氣流通', delta: 3, feedback: '教科書級標準處置！立即通報司機員讓下一站救護人員待命，且不隨意搬動抽搐患者、保持通風！' },
+      { text: '立刻拉下車門上方的紅色緊急開門把手，讓列車在隧道內緊急停車救人', delta: -6, feedback: '大錯特錯！在隧道內緊急停車會讓救護人員根本無法接近車廂，必須讓列車駛進下一站月台才能救援！' },
+      { text: '趕快從背包拿出一支原子筆或湯匙塞進患者嘴裡，防止他咬傷自己的舌頭', delta: -6, feedback: '嚴重錯誤急救觀念！強行往抽搐患者嘴裡塞硬物會導致牙齒斷裂甚至窒息，千萬不可塞東西！' },
+      { text: '用力搖晃患者的肩膀並大聲呼喊他的名字，試圖在第一時間將他喚醒', delta: -4, feedback: '對抽搐或昏迷患者劇烈搖晃可能造成二次傷害，應先確保環境安全並通報行控中心。' }
+    ]
+  },
+  {
+    type: 'major',
+    title: '【重大突發】國家級警報大響：劇烈地震來襲',
+    desc: '全車廂所有人的手機同時發出刺耳的國家級警報聲！兩秒後車廂劇烈左右搖晃，列車啟動緊急制動系統減速停在隧道中，燈光閃爍。',
+    options: [
+      { text: '緊握扶手或蹲低護住頭頸部，保持冷靜聽從車廂廣播指示，絕不擅自開門', delta: 3, feedback: '絕對正確！北捷軌道高壓第三軌帶電 750V 伏特，地震時待在車廂內是最安全的，擅自開門跳下軌道必死無疑！' },
+      { text: '趁列車停下時立刻手動扳開車門緊急把手，帶領大家沿著隧道步行逃生', delta: -6, feedback: '致命錯誤！隧道內高壓電軌尚未確認斷電，且隨時可能有其他列車進站，擅自跳軌極度致命！' },
+      { text: '立刻打電話給 119 報案自己被困在捷運隧道裡，請消防隊派人來破門', delta: -4, feedback: '地震時 119 線路極度寶貴，行控中心早已透過系統掌握每班列車精確位置，無需重複撥打佔線。' },
+      { text: '衝到車廂最前端用力拍打駕駛室門，請司機員立刻倒車退回剛剛的車站', delta: -6, feedback: '軌道系統嚴禁司機員擅自倒車，拍打駕駛室只會干擾司機員與行控中心的緊急通訊！' }
+    ]
+  },
+  {
+    type: 'major',
+    title: '【重大突發】車廂內有人揮舞危險物品',
+    desc: '前方車廂突然傳來一陣尖叫與推擠，有人大喊「有人拿刀！」，人群正瘋狂往你所在的這節車廂湧過來。',
+    options: [
+      { text: '順著人潮往反方向車廂迅速移動拉開距離，並按緊急通話鈕通報車廂編號', delta: 3, feedback: '保命第一法則！「跑、躲、報」——迅速往反方向車廂撤離拉開距離，並精準回報所在車廂編號！' },
+      { text: '舉起手裡的雨傘或背包衝上前去，趁對方不注意時從側面將其制伏', delta: -6, feedback: '非專業人員徒手或用雨傘正面對抗持刀者極度危險，逃離現場才是最高生存率選擇！' },
+      { text: '立刻拉下車門緊急把手讓列車停在隧道裡，打開車門往軌道上跑', delta: -6, feedback: '把列車停在隧道裡反而把所有乘客關進無處可逃的死胡同，且軌道有高壓電！應讓列車開進下一站月台！' },
+      { text: '躲在座位底下用背包蓋住身體閉氣不動，等歹徒走過去就安全了', delta: -4, feedback: '在密閉車廂內躲在座位下毫無掩蔽效果，趁著還有逃生空間時往其他車廂撤離才是正解。' }
+    ]
+  },
+  {
+    type: 'major',
+    title: '【重大突發】暴雨導致捷運出口變成瀑布',
+    desc: '台北遭遇時雨量破百毫米的劇烈強降雨，你剛走到出站樓梯口，發現地面積水正順著樓梯像瀑布一樣往下灌進捷運站！',
+    options: [
+      { text: '立刻停止往上走，迅速退回高處大廳並聽從站務員引導改走高地勢出口', delta: 3, feedback: '水往低處流且夾帶泥沙極易滑倒甚至觸電，迅速退回安全區域並走高地勢出口是最明智決定！' },
+      { text: '捲起褲管抓緊扶手逆流往上衝，趁積水還沒淹過膝蓋前趕快離開地下站', delta: -6, feedback: '樓梯水流衝擊力極強，逆流往上爬直接被水流沖倒滾下樓梯，險象環生！' },
+      { text: '留在樓梯口幫忙站務員搬運沙包擋水，為捷運站防洪盡一份心力', delta: -4, feedback: '防洪閘門安裝有專業 SOP，一般民眾留在水流衝擊區不僅幫不上忙還會妨礙作業。' },
+      { text: '先去搭乘無障礙電梯直達一樓地面，電梯井是封閉的比較不會進水', delta: -6, feedback: '淹水時絕對禁止搭乘電梯！雨水灌入電梯井會導致瞬間斷電把你關在裡面，極度致命！' }
+    ]
+  },
+  {
+    type: 'major',
+    title: '【重大突發】車廂內瀰漫不明刺鼻白煙',
+    desc: '列車行駛中，車廂連接處突然冒出一陣白煙並伴隨濃烈的化學塑膠燒焦味，乘客開始咳嗽並慌張四處張望。',
+    options: [
+      { text: '掩住口鼻壓低身體往無煙車廂撤離，並按緊急通話鈕通報冒煙車廂編號', delta: 3, feedback: '精準應變！壓低姿勢避免吸入濃煙、迅速隔離並通報精確車廂編號，讓下一站消防與站務人員立即滅火！' },
+      { text: '拿起車廂內的滅火器拔掉插銷，對著冒煙的連接處縫隙猛噴乾粉', delta: -6, feedback: '在密閉行駛車廂內亂噴乾粉滅火器會導致全車視線歸零並引發集體窒息恐慌！' },
+      { text: '拉下緊急開門把手讓列車立刻停在隧道裡，方便大家打開車門透氣', delta: -6, feedback: '在隧道內停車打開車門會引入強大氣流助長火勢，且乘客無法疏散，必須讓列車進站！' },
+      { text: '拿出手機開啟錄影功能靠近拍攝冒煙源頭，等一下可以提供給新聞台', delta: -4, feedback: '濃煙可能隨時伴隨電弧閃燃或有毒氣體，拿命拍新聞素材扣分慘重！' }
+    ]
+  }
+];
+
+const GACHA_ITEMS = [
+  { id: 'anc_headphone', name: '主動降噪耳機 Pro', rarity: 'SSR', icon: '🎧', type: 'passive', desc: '被動：遇到任何扣分事件時，減少 1 點耐力損失（最低扣 1 點）。', effect: 'reduce_loss_1' },
+  { id: 'golden_senior_card', name: '傳說黃金敬老卡', rarity: 'SSR', icon: '💳', type: 'passive', desc: '被動：每次答對潛規則事件時，額外再多恢復 +1 點耐力。', effect: 'bonus_gain_1' },
+  { id: 'green_kuai_kuai', name: '機房守護神綠乖乖', rarity: 'SSR', icon: '🟢', type: 'passive', desc: '被動：遇到【重大突發】事件答錯時，免疫一半的扣分懲罰！', effect: 'major_shield' },
+  { id: 'boba_tea', name: '出站全糖珍奶', rarity: 'SR', icon: '🧋', type: 'active', desc: '主動（每趟限用 1 次）：假裝走出黃線喝一口，立即恢復 +3 點耐力！', effect: 'heal_3' },
+  { id: 'metro_vip_pass', name: '北捷老司機識別證', rarity: 'SR', icon: '🪪', type: 'passive', desc: '被動：每次答錯扣分 >= 4 點時，自動抵銷 2 點傷害（每趟限觸發 2 次）。', effect: 'big_hit_absorb' },
+  { id: 'ice_coffee', name: '超商大冰美續命水', rarity: 'SR', icon: '☕', type: 'active', desc: '主動（每趟限用 1 次）：早晨提神醒腦，立即恢復 +2 點耐力。', effect: 'heal_2' },
+  { id: 'folding_umbrella', name: '防風秒收折疊傘', rarity: 'R', icon: '☂️', type: 'passive', desc: '被動：在淡水信義線或文湖線搭車時，答對額外 +1 點耐力。', effect: 'line_r_br_bonus' },
+  { id: 'front_backpack', name: '人體工學前背包', rarity: 'R', icon: '🎒', type: 'passive', desc: '被動：在板南線或中和新蘆線搭車時，答對額外 +1 點耐力。', effect: 'line_bl_o_bonus' },
+  { id: 'mint_mask', name: '薄荷涼感立體口罩', rarity: 'R', icon: '😷', type: 'passive', desc: '被動：每當耐力低於 0 點（負債狀態）時，答錯扣分減少 1 點。', effect: 'debt_protect' },
+  { id: 'power_bank', name: '20000mAh 行動電源', rarity: 'R', icon: '🔋', type: 'passive', desc: '被動：出發進站時，初始耐力直接從 0 點變成 +2 點！', effect: 'start_hp_2' },
+  { id: 'taipei_map', name: '北車地下街活地圖', rarity: 'SR', icon: '🗺️', type: 'passive', desc: '被動：經過轉乘站時，自動恢復 +1 點耐力。', effect: 'transfer_heal' },
+  { id: 'air_cushion_shoes', name: '久站氣墊運動鞋', rarity: 'R', icon: '👟', type: 'passive', desc: '被動：總站數超過 10 站時，進站直接獲得 +2 點初始耐力。', effect: 'long_trip_hp' },
+  { id: 'chicken_fillet', name: '深夜邪惡雞排兌換券', rarity: 'SR', icon: '🍗', type: 'active', desc: '主動（每趟限用 1 次）：想著出站就能吃雞排，立即恢復 +3 點耐力。', effect: 'heal_3' },
+  { id: 'wet_wipes', name: '隨身酒精濕紙巾', rarity: 'N', icon: '🧻', type: 'passive', desc: '被動：在松山新店線搭車時，答對額外 +1 點耐力。', effect: 'line_g_bonus' },
+  { id: 'express_card', name: '快速通關感應卡套', rarity: 'N', icon: '🏷️', type: 'passive', desc: '被動：每趟旅程第一次答錯時，扣分減少 2 點。', effect: 'first_mistake_shield' },
+  { id: 'lucky_charm', name: '龍山寺平安御守', rarity: 'SSR', icon: '🏮', type: 'passive', desc: '被動：當耐力即將跌破 -5 點淘汰時，抵擋一次致命傷害並將耐力鎖在 -4 點（每趟限 1 次）！', effect: 'death_save' },
+  { id: 'cold_jacket', name: '抗寒防風薄外套', rarity: 'N', icon: '🧥', type: 'passive', desc: '被動：每經過 4 站自動恢復 +1 點耐力。', effect: 'every_4_heal' },
+  { id: 'cat_video', name: '療癒貓咪短影音集', rarity: 'N', icon: '🐱', type: 'active', desc: '主動（每趟限用 1 次）：戴耳機看貓咪影片，恢復 +2 點耐力。', effect: 'heal_2' }
+];
+
+let playerState = {
+  coins: 0,
+  halfCoinRemainder: 0,
+  ownedItems: [],
+  equippedItems: [],
+  soundEnabled: true
+};
+
+let tripState = {
+  route: [],
+  totalSteps: 0,
+  maxHp: 10,
+  hp: 0,
+  currentIndex: 1,
+  usedEventIndices: new Set(),
+  currentEvent: null,
+  shuffledOptions: [],
+  answered: false,
+  logs: [],
+  usedActiveItems: new Set(),
+  bigHitAbsorbCount: 0,
+  firstMistakeUsed: false,
+  deathSaveUsed: false
+};
+
+let audioCtx = null;
+function playTone(freq = 520, duration = 0.12, type = 'sine') {
+  if (!playerState.soundEnabled) return;
+  try {
+    if (!audioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx) audioCtx = new Ctx();
+    }
+    if (!audioCtx) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + duration);
+  } catch (e) {}
+}
+
+function toggleSound() {
+  playerState.soundEnabled = !playerState.soundEnabled;
+  document.getElementById('soundToggle').textContent = playerState.soundEnabled ? '🔊 音效：開' : '🔇 音效：關';
+  saveGame();
+}
+
+function loadSave() {
+  try {
+    const raw = localStorage.getItem('taipei_mrt_survival_v5');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      playerState.coins = Number(parsed.coins) || 0;
+      playerState.halfCoinRemainder = Number(parsed.halfCoinRemainder) || 0;
+      playerState.ownedItems = Array.isArray(parsed.ownedItems) ? parsed.ownedItems : [];
+      playerState.equippedItems = Array.isArray(parsed.equippedItems) ? parsed.equippedItems.slice(0, 3) : [];
+      playerState.soundEnabled = parsed.soundEnabled !== false;
+    }
+  } catch (e) {}
+}
+
+function saveGame() {
+  try {
+    localStorage.setItem('taipei_mrt_survival_v5', JSON.stringify(playerState));
+  } catch (e) {}
+}
+
+function updateTopBarUI() {
+  document.getElementById('coinDisplay').textContent = playerState.coins;
+  document.getElementById('ownedCountBadge').textContent = `${playerState.ownedItems.length}/${GACHA_ITEMS.length}`;
+  document.getElementById('soundToggle').textContent = playerState.soundEnabled ? '🔊 音效：開' : '🔇 音效：關';
+}
+
+function calcMaxHp(stepsCount) {
+  if (stepsCount <= 10) return 10;
+  return Math.ceil(stepsCount / 5) * 5;
+}
+
+function calcTierBonus(maxHp) {
+  if (maxHp <= 10) return 0;
+  return Math.floor((maxHp - 10) / 5);
+}
+
+function evaluateTripReward(hp, maxHp) {
+  const tierBonus = calcTierBonus(maxHp);
+  if (hp <= 0) {
+    return {
+      survived: false,
+      rank: hp < -5 ? '崩潰' : '不及格',
+      title: hp < -5 ? '精神耐力跌破 -5 崩潰淘汰' : '抵達終點時耐力未大於 0',
+      coins: 0,
+      diff: Math.max(0, maxHp - hp),
+      tierBonus
+    };
+  }
+  const diff = Math.max(0, maxHp - hp);
+  let rank = 'A';
+  let baseCoins = 0;
+  let title = '平安抵達但耐力尚有進步空間';
+
+  if (diff === 0) {
+    rank = 'SSS';
+    baseCoins = 3;
+    title = '純正天龍國捷運之神（滿血通關）';
+  } else if (diff === 1) {
+    rank = 'SS';
+    baseCoins = 2;
+    title = '北捷老司機菁英（僅差 1 點滿血）';
+  } else if (diff === 2) {
+    rank = 'S';
+    baseCoins = 1;
+    title = '資深台北通勤族（僅差 2 點滿血）';
+  }
+
+  return {
+    survived: true,
+    rank,
+    title,
+    coins: baseCoins + tierBonus,
+    baseCoins,
+    diff,
+    tierBonus
+  };
+}
+
+function initLineSelects() {
+  const lineEntries = Object.entries(MRT_LINES);
+  const startLineSel = document.getElementById('startLineSelect');
+  const endLineSel = document.getElementById('endLineSelect');
+  startLineSel.innerHTML = '';
+  endLineSel.innerHTML = '';
+
+  lineEntries.forEach(([code, data]) => {
+    startLineSel.add(new Option(data.name, code));
+    endLineSel.add(new Option(data.name, code));
+  });
+
+  startLineSel.value = 'BL';
+  endLineSel.value = 'R';
+  populateStations('start', '台北車站');
+  populateStations('end', '台北101/世貿');
+  updateRoutePreview();
+}
+
+function populateStations(which, preferredStation = null) {
+  const lineCode = document.getElementById(which + 'LineSelect').value;
+  const stationSel = document.getElementById(which + 'StationSelect');
+  const stations = (MRT_LINES[lineCode] && MRT_LINES[lineCode].stations) || [];
+  stationSel.innerHTML = '';
+  stations.forEach(st => {
+    stationSel.add(new Option(st, st));
+  });
+  if (preferredStation && stations.includes(preferredStation)) {
+    stationSel.value = preferredStation;
+  }
+  updateRoutePreview();
+}
+
+function getAllStationsFlat() {
+  const list = [];
+  for (const [line, data] of Object.entries(MRT_LINES)) {
+    data.stations.forEach(st => list.push({ station: st, line }));
+  }
+  return list;
+}
+
+function pickRandomRoute(isLong) {
+  playTone(640, 0.1, 'triangle');
+  const all = getAllStationsFlat();
+  let bestStart = all[0];
+  let bestEnd = all[all.length - 1];
+  let bestSteps = 0;
+
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const s = all[Math.floor(Math.random() * all.length)];
+    const e = all[Math.floor(Math.random() * all.length)];
+    if (s.station === e.station) continue;
+    const path = findShortestPath(s.station, e.station);
+    const steps = Math.max(1, path.length - 1);
+    if (isLong) {
+      if (steps >= 14) {
+        bestStart = s;
+        bestEnd = e;
+        bestSteps = steps;
+        break;
+      }
+      if (steps > bestSteps) {
+        bestStart = s;
+        bestEnd = e;
+        bestSteps = steps;
+      }
+    } else {
+      if (steps >= 3 && steps <= 9) {
+        bestStart = s;
+        bestEnd = e;
+        bestSteps = steps;
+        break;
+      }
+    }
+  }
+
+  document.getElementById('startLineSelect').value = bestStart.line;
+  populateStations('start', bestStart.station);
+  document.getElementById('endLineSelect').value = bestEnd.line;
+  populateStations('end', bestEnd.station);
+  updateRoutePreview();
+}
+
+function updateRoutePreview() {
+  const startSt = document.getElementById('startStationSelect').value;
+  const endSt = document.getElementById('endStationSelect').value;
+  const previewBox = document.getElementById('routePreviewBox');
+  const startBtn = document.getElementById('startTripBtn');
+
+  if (!startSt || !endSt || startSt === endSt) {
+    previewBox.innerHTML = `<div class="text-xs text-rose-400 font-bold">請選擇兩個不同的起點站與終點站。</div>`;
+    startBtn.disabled = true;
+    startBtn.classList.add('opacity-50', 'cursor-not-allowed');
+    return;
+  }
+
+  const path = findShortestPath(startSt, endSt);
+  const steps = Math.max(1, path.length - 1);
+  const maxHp = calcMaxHp(steps);
+  const tierBonus = calcTierBonus(maxHp);
+  const transfers = path.filter(p => p.isTransfer).map(p => p.station);
+
+  startBtn.disabled = false;
+  startBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+
+  previewBox.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <span class="font-bold text-white">起訖區間：<span class="text-emerald-400">${startSt}</span> ➔ <span class="text-rose-400">${endSt}</span></span>
+      <span class="px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-bold">
+        行經 ${steps} 站｜耐力上限 ${maxHp}
+      </span>
+    </div>
+    <div class="text-xs text-slate-400">
+      轉乘站點：${transfers.length > 0 ? `<strong class="text-amber-300">${transfers.join('、')}</strong>` : '<span class="text-slate-500">直達免轉乘</span>'}
+    </div>
+    <div class="bg-slate-900/90 rounded-lg p-3 border border-slate-800/90 text-[11px] text-slate-300 space-y-1">
+      <div class="font-bold text-amber-300">🪙 本趟動態獎勵預覽（上限 ${maxHp}，階層加成 +${tierBonus} 金幣）：</div>
+      <div>• 距上限 0 點（${maxHp} 點）：<strong class="text-amber-300">SSS</strong> 評價 → 獲得 <strong class="text-amber-400">${3 + tierBonus}</strong> 枚金幣</div>
+      <div>• 距上限 1 點（${maxHp - 1} 點）：<strong class="text-amber-200">SS</strong> 評價 → 獲得 <strong class="text-amber-400">${2 + tierBonus}</strong> 枚金幣</div>
+      <div>• 距上限 2 點（${maxHp - 2} 點）：<strong class="text-emerald-300">S</strong> 評價 → 獲得 <strong class="text-amber-400">${1 + tierBonus}</strong> 枚金幣</div>
+    </div>
+  `;
+}
+
+function renderEquipmentUI() {
+  const slotsEl = document.getElementById('equippedSlots');
+  const invEl = document.getElementById('inventoryList');
+  document.getElementById('equippedCountText').textContent = `已裝備 ${playerState.equippedItems.length} / 3`;
+
+  slotsEl.innerHTML = '';
+  for (let i = 0; i < 3; i++) {
+    const itemId = playerState.equippedItems[i];
+    const item = GACHA_ITEMS.find(x => x.id === itemId);
+    if (item) {
+      slotsEl.innerHTML += `
+        <button type="button" onclick="toggleEquip('${item.id}')" class="bg-slate-950 border border-amber-500/50 hover:border-rose-500/60 rounded-xl p-2 text-left transition group">
+          <div class="text-lg">${item.icon}</div>
+          <div class="text-[11px] font-bold text-white truncate">${item.name}</div>
+          <div class="text-[10px] text-rose-400/80 group-hover:text-rose-300">點擊卸下</div>
+        </button>
+      `;
+    } else {
+      slotsEl.innerHTML += `
+        <div class="bg-slate-950/50 border border-dashed border-slate-800 rounded-xl p-2 flex flex-col items-center justify-center text-slate-600 min-h-[72px]">
+          <span class="text-xs font-bold">空槽位 ${i + 1}</span>
+        </div>
+      `;
+    }
+  }
+
+  if (playerState.ownedItems.length === 0) {
+    invEl.innerHTML = `<div class="text-xs text-slate-500 text-center py-6 bg-slate-950/40 rounded-xl border border-slate-800/60">尚未擁有任何通勤神器，前往轉蛋機抽取吧！</div>`;
+    return;
+  }
+
+  invEl.innerHTML = '';
+  playerState.ownedItems.forEach(id => {
+    const item = GACHA_ITEMS.find(x => x.id === id);
+    if (!item) return;
+    const isEq = playerState.equippedItems.includes(id);
+    invEl.innerHTML += `
+      <div onclick="toggleEquip('${id}')" class="cursor-pointer flex items-center justify-between gap-2 p-2.5 rounded-xl border transition ${isEq ? 'bg-amber-500/10 border-amber-500/50' : 'bg-slate-950/70 border-slate-800 hover:border-slate-600'}">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="text-xl shrink-0">${item.icon}</span>
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-white truncate">${item.name} <span class="text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-300">${item.rarity}</span></div>
+            <div class="text-[11px] text-slate-400 truncate">${item.desc}</div>
+          </div>
+        </div>
+        <span class="shrink-0 text-[11px] font-bold px-2 py-1 rounded ${isEq ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}">
+          ${isEq ? '裝備中' : '裝備'}
+        </span>
+      </div>
+    `;
+  });
+}
+
+function toggleEquip(itemId) {
+  const idx = playerState.equippedItems.indexOf(itemId);
+  if (idx >= 0) {
+    playerState.equippedItems.splice(idx, 1);
+    playTone(420, 0.08, 'sine');
+  } else {
+    if (playerState.equippedItems.length >= 3) {
+      playerState.equippedItems.shift();
+    }
+    playerState.equippedItems.push(itemId);
+    playTone(680, 0.08, 'sine');
+  }
+  saveGame();
+  renderEquipmentUI();
+}
+
+function hasEquipped(effectName) {
+  return playerState.equippedItems.some(id => {
+    const item = GACHA_ITEMS.find(x => x.id === id);
+    return item && item.effect === effectName;
+  });
+}
+
+function startJourney() {
+  const startSt = document.getElementById('startStationSelect').value;
+  const endSt = document.getElementById('endStationSelect').value;
+  const path = findShortestPath(startSt, endSt);
+  if (!path || path.length < 2) return;
+
+  const steps = path.length - 1;
+  const maxHp = calcMaxHp(steps);
+  let initialHp = 0;
+
+  const itemNotes = [];
+  if (hasEquipped('start_hp_2')) {
+    initialHp += 2;
+    itemNotes.push('20000mAh 行動電源：初始耐力 +2');
+  }
+  if (hasEquipped('long_trip_hp') && steps > 10) {
+    initialHp += 2;
+    itemNotes.push('久站氣墊運動鞋：長途超過 10 站，初始耐力 +2');
+  }
+
+  tripState = {
+    route: path,
+    totalSteps: steps,
+    maxHp,
+    hp: Math.min(maxHp, initialHp),
+    currentIndex: 1,
+    usedEventIndices: new Set(),
+    currentEvent: null,
+    shuffledOptions: [],
+    answered: false,
+    logs: itemNotes.length > 0 ? [`🚇 進站：${itemNotes.join('、')}（目前 ${initialHp} 點）`] : ['🚇 嗶卡進站，初始精神耐力 0 點。'],
+    usedActiveItems: new Set(),
+    bigHitAbsorbCount: 0,
+    firstMistakeUsed: false,
+    deathSaveUsed: false
+  };
+
+  document.getElementById('setupScreen').classList.add('hidden');
+  document.getElementById('resultScreen').classList.add('hidden');
+  document.getElementById('journeyScreen').classList.remove('hidden');
+
+  playTone(587, 0.14, 'triangle');
+  renderStationDots();
+  loadStepEvent();
+}
+
+function renderStationDots() {
+  const track = document.getElementById('stationDotsTrack');
+  track.innerHTML = '';
+  tripState.route.forEach((node, idx) => {
+    if (idx === 0) return;
+    const lineData = MRT_LINES[node.line] || { color: '#3b82f6' };
+    const isDone = idx < tripState.currentIndex;
+    const isCurr = idx === tripState.currentIndex;
+    track.innerHTML += `
+      <div class="shrink-0 flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold border ${
+        isCurr ? 'bg-white text-slate-950 border-white scale-105' :
+        isDone ? 'bg-slate-800/80 text-slate-400 border-slate-700' :
+        'bg-slate-950/60 text-slate-500 border-slate-800'
+      }">
+        <span class="w-2 h-2 rounded-full" style="background:${lineData.color}"></span>
+        <span>${node.station}</span>
+      </div>
+    `;
+  });
+}
+
+function updateHpUI(delta = null) {
+  const hp = tripState.hp;
+  const maxHp = tripState.maxHp;
+
+  document.getElementById('hpValueText').textContent = hp > 0 ? `+${hp}` : `${hp}`;
+  document.getElementById('hpValueText').className = `text-2xl font-black ${hp > 0 ? 'text-emerald-400' : hp < 0 ? 'text-rose-400' : 'text-white'}`;
+  document.getElementById('maxHpText').textContent = maxHp;
+  document.getElementById('maxHpLabel').textContent = `+${maxHp} (SSS 滿點)`;
+
+  const negRatio = hp < 0 ? Math.min(100, (Math.abs(hp) / 5) * 100) : 0;
+  const posRatio = hp > 0 ? Math.min(100, (hp / maxHp) * 100) : 0;
+  document.getElementById('negHpBar').style.width = `${negRatio}%`;
+  document.getElementById('posHpBar').style.width = `${posRatio}%`;
+
+  if (delta !== null && delta !== 0) {
+    const popContainer = document.getElementById('hpPopContainer');
+    const pop = document.createElement('div');
+    pop.className = `float-pop font-black text-base ${delta > 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+    pop.textContent = delta > 0 ? `+${delta}` : `${delta}`;
+    popContainer.appendChild(pop);
+    setTimeout(() => pop.remove(), 1150);
+  }
+}
+
+function renderActiveItemsBar() {
+  const bar = document.getElementById('activeItemsBar');
+  if (playerState.equippedItems.length === 0) {
+    bar.innerHTML = `<span class="text-xs text-slate-500">未裝備通勤神器（可於通關獲得金幣後至轉蛋機抽取）</span>`;
+    return;
+  }
+
+  bar.innerHTML = `<span class="text-xs font-bold text-slate-400 mr-1">已裝備：</span>`;
+  playerState.equippedItems.forEach(id => {
+    const item = GACHA_ITEMS.find(x => x.id === id);
+    if (!item) return;
+    if (item.type === 'active') {
+      const used = tripState.usedActiveItems.has(id);
+      const healAmount = item.effect === 'heal_3' ? 3 : 2;
+      bar.innerHTML += `
+        <button type="button" ${used || tripState.answered ? 'disabled' : ''} onclick="useActiveItem('${id}', ${healAmount})"
+          class="px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 ${
+            used ? 'bg-slate-900 text-slate-600 border-slate-800 cursor-not-allowed' :
+            'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border-amber-500/50'
+          }">
+          <span>${item.icon}</span>
+          <span>${item.name}</span>
+          <span class="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">${used ? '已使用' : `+${healAmount} 耐力`}</span>
+        </button>
+      `;
+    } else {
+      bar.innerHTML += `
+        <div class="px-2.5 py-1 rounded-xl text-xs bg-slate-900 text-slate-300 border border-slate-800 flex items-center gap-1.5" title="${item.desc}">
+          <span>${item.icon}</span>
+          <span>${item.name}</span>
+        </div>
+      `;
+    }
+  });
+}
+
+function useActiveItem(itemId, healAmount) {
+  if (tripState.usedActiveItems.has(itemId) || tripState.answered) return;
+  const item = GACHA_ITEMS.find(x => x.id === itemId);
+  if (!item) return;
+
+  tripState.usedActiveItems.add(itemId);
+  const prevHp = tripState.hp;
+  tripState.hp = Math.min(tripState.maxHp, tripState.hp + healAmount);
+  const actualDelta = tripState.hp - prevHp;
+
+  playTone(784, 0.14, 'sine');
+  updateHpUI(actualDelta);
+  renderActiveItemsBar();
+
+  const logEl = document.getElementById('itemTriggerLog');
+  logEl.classList.remove('hidden');
+  logEl.textContent = `✨ 使用【${item.name}】，耐力恢復 +${actualDelta} 點！`;
+  tripState.logs.push(`✨ 使用【${item.name}】恢復 +${actualDelta} 耐力（目前 ${tripState.hp}）`);
+}
+
+function pickRandomEvent() {
+  if (tripState.usedEventIndices.size >= RAW_EVENTS.length) {
+    tripState.usedEventIndices.clear();
+  }
+  let idx = Math.floor(Math.random() * RAW_EVENTS.length);
+  while (tripState.usedEventIndices.has(idx)) {
+    idx = (idx + 1) % RAW_EVENTS.length;
+  }
+  tripState.usedEventIndices.add(idx);
+  return { ...RAW_EVENTS[idx], number: idx + 1 };
+}
+
+function loadStepEvent() {
+  if (tripState.currentIndex > tripState.totalSteps || tripState.currentIndex >= tripState.route.length) {
+    finishJourney();
+    return;
+  }
+
+  tripState.answered = false;
+  document.getElementById('outcomePanel').classList.add('hidden');
+  document.getElementById('itemTriggerLog').classList.add('hidden');
+
+  const node = tripState.route[tripState.currentIndex];
+  const lineData = MRT_LINES[node.line] || { name: '台北捷運', short: 'MRT', color: '#3b82f6' };
+
+  document.getElementById('stepProgressText').textContent = `${tripState.currentIndex} / ${tripState.totalSteps}`;
+  document.getElementById('currentStationName').textContent = node.station;
+  const badge = document.getElementById('currentLineBadge');
+  badge.textContent = `${lineData.name}`;
+  badge.style.backgroundColor = lineData.color;
+  badge.style.color = node.line === 'O' ? '#0f172a' : '#ffffff';
+
+  const transferTag = document.getElementById('transferTag');
+  if (node.isTransfer) {
+    transferTag.classList.remove('hidden');
+    if (hasEquipped('transfer_heal')) {
+      const prev = tripState.hp;
+      tripState.hp = Math.min(tripState.maxHp, tripState.hp + 1);
+      if (tripState.hp > prev) {
+        tripState.logs.push(`🗺️ 轉乘站【${node.station}】北車地下街活地圖觸發 +1 耐力`);
+      }
+    }
+  } else {
+    transferTag.classList.add('hidden');
+  }
+
+  if (tripState.currentIndex > 0 && tripState.currentIndex % 4 === 0 && hasEquipped('every_4_heal')) {
+    const prev = tripState.hp;
+    tripState.hp = Math.min(tripState.maxHp, tripState.hp + 1);
+    if (tripState.hp > prev) {
+      tripState.logs.push(`🧥 行經第 ${tripState.currentIndex} 站，抗寒防風薄外套恢復 +1 耐力`);
+    }
+  }
+
+  updateHpUI();
+  renderStationDots();
+  renderActiveItemsBar();
+
+  const ev = pickRandomEvent();
+  tripState.currentEvent = ev;
+
+  const typeBadge = document.getElementById('eventTypeBadge');
+  if (ev.type === 'major') {
+    typeBadge.textContent = '🚨 重大突發事件';
+    typeBadge.className = 'px-2.5 py-1 rounded-md text-xs font-black bg-rose-600/25 text-rose-300 border border-rose-500/50';
+  } else {
+    typeBadge.textContent = '👀 通勤日常盲測';
+    typeBadge.className = 'px-2.5 py-1 rounded-md text-xs font-black bg-slate-800 text-cyan-300 border border-slate-700';
+  }
+
+  document.getElementById('eventIdTag').textContent = `EVENT #${String(ev.number).padStart(3, '0')}`;
+  document.getElementById('eventTitle').textContent = ev.title;
+  document.getElementById('eventDesc').textContent = ev.desc;
+
+  const indexedOpts = ev.options.map((o, i) => ({ ...o, isCorrect: o.delta > 0, origIdx: i }));
+  for (let i = indexedOpts.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indexedOpts[i], indexedOpts[j]] = [indexedOpts[j], indexedOpts[i]];
+  }
+  tripState.shuffledOptions = indexedOpts;
+
+  const optContainer = document.getElementById('optionsContainer');
+  optContainer.innerHTML = '';
+  const labels = ['A', 'B', 'C', 'D'];
+
+  indexedOpts.forEach((opt, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'text-left p-4 rounded-xl bg-slate-950/80 hover:bg-slate-800/90 border border-slate-800 hover:border-slate-500 transition flex items-start gap-3 group';
+    btn.innerHTML = `
+      <span class="w-7 h-7 rounded-lg bg-slate-800 group-hover:bg-slate-700 text-slate-200 font-black text-xs flex items-center justify-center shrink-0 mt-0.5 border border-slate-700">
+        ${labels[idx]}
+      </span>
+      <span class="text-sm text-slate-200 leading-relaxed">${opt.text}</span>
+    `;
+    btn.addEventListener('click', () => selectOption(idx));
+    optContainer.appendChild(btn);
+  });
+}
+
+function selectOption(chosenIdx) {
+  if (tripState.answered) return;
+  tripState.answered = true;
+
+  try {
+    const chosen = tripState.shuffledOptions[chosenIdx];
+    if (!chosen) return;
+    const node = tripState.route[tripState.currentIndex] || { station: '未知車站', line: 'BL' };
+    const currentLine = node.line;
+    let finalDelta = chosen.delta;
+    const triggeredNotes = [];
+
+    if (finalDelta > 0) {
+      if (hasEquipped('bonus_gain_1')) {
+        finalDelta += 1;
+        triggeredNotes.push('傳說黃金敬老卡 +1');
+      }
+      if ((currentLine === 'R' || currentLine === 'BR') && hasEquipped('line_r_br_bonus')) {
+        finalDelta += 1;
+        triggeredNotes.push('防風秒收折疊傘（紅/棕線）+1');
+      }
+      if ((currentLine === 'BL' || currentLine === 'O') && hasEquipped('line_bl_o_bonus')) {
+        finalDelta += 1;
+        triggeredNotes.push('人體工學前背包（藍/橘線）+1');
+      }
+      if (currentLine === 'G' && hasEquipped('line_g_bonus')) {
+        finalDelta += 1;
+        triggeredNotes.push('隨身酒精濕紙巾（綠線）+1');
+      }
+      playTone(740, 0.14, 'sine');
+    } else {
+      let loss = Math.abs(finalDelta);
+
+      if (tripState.currentEvent && tripState.currentEvent.type === 'major' && hasEquipped('major_shield')) {
+        loss = Math.ceil(loss / 2);
+        triggeredNotes.push('機房守護神綠乖乖減半重大傷害');
+      }
+      if (!tripState.firstMistakeUsed && hasEquipped('first_mistake_shield')) {
+        tripState.firstMistakeUsed = true;
+        loss = Math.max(1, loss - 2);
+        triggeredNotes.push('快速通關感應卡套首錯減免 2 點');
+      }
+      if (loss >= 4 && tripState.bigHitAbsorbCount < 2 && hasEquipped('big_hit_absorb')) {
+        tripState.bigHitAbsorbCount += 1;
+        loss = Math.max(1, loss - 2);
+        triggeredNotes.push(`北捷老司機識別證抵銷 2 點（${tripState.bigHitAbsorbCount}/2）`);
+      }
+      if (tripState.hp < 0 && hasEquipped('debt_protect')) {
+        loss = Math.max(1, loss - 1);
+        triggeredNotes.push('薄荷涼感立體口罩負債減傷 1 點');
+      }
+      if (hasEquipped('reduce_loss_1')) {
+        loss = Math.max(1, loss - 1);
+        triggeredNotes.push('主動降噪耳機 Pro 減傷 1 點');
+      }
+
+      finalDelta = -loss;
+      playTone(220, 0.22, 'sawtooth');
+    }
+
+    let nextHp = Math.min(tripState.maxHp, tripState.hp + finalDelta);
+
+    if (nextHp < -5 && !tripState.deathSaveUsed && hasEquipped('death_save')) {
+      tripState.deathSaveUsed = true;
+      nextHp = -4;
+      triggeredNotes.push('🏮 龍山寺平安御守顯靈，擋下致命崩潰並鎖定在 -4 點！');
+    }
+
+    const actualApplied = nextHp - tripState.hp;
+    tripState.hp = nextHp;
+    updateHpUI(actualApplied);
+    renderActiveItemsBar();
+
+    const allBtns = document.querySelectorAll('#optionsContainer button');
+    allBtns.forEach((b, idx) => {
+      b.disabled = true;
+      const item = tripState.shuffledOptions[idx];
+      if (!item) return;
+      if (idx === chosenIdx) {
+        b.classList.add(item.isCorrect ? 'border-emerald-400' : 'border-rose-500', item.isCorrect ? 'bg-emerald-950/40' : 'bg-rose-950/40');
+      } else if (item.isCorrect) {
+        b.classList.add('border-emerald-500/40');
+      } else {
+        b.classList.add('opacity-50');
+      }
+    });
+
+    const panel = document.getElementById('outcomePanel');
+    const header = document.getElementById('outcomeHeader');
+    const textEl = document.getElementById('outcomeText');
+    const badgeEl = document.getElementById('outcomeDeltaBadge');
+    const itemLogEl = document.getElementById('itemTriggerLog');
+
+    panel.classList.remove('hidden');
+    if (chosen.isCorrect) {
+      panel.className = 'rounded-xl p-4 border bg-emerald-950/30 border-emerald-500/40 space-y-3';
+      header.className = 'font-black text-base text-emerald-300';
+      header.textContent = '✓ 符合北捷通勤潛規則';
+      badgeEl.className = 'px-3 py-1.5 rounded-lg font-black text-lg shrink-0 bg-emerald-500/20 text-emerald-300';
+    } else {
+      panel.className = 'rounded-xl p-4 border bg-rose-950/30 border-rose-500/40 space-y-3';
+      header.className = 'font-black text-base text-rose-300';
+      header.textContent = '✕ 踩中直覺陷阱';
+      badgeEl.className = 'px-3 py-1.5 rounded-lg font-black text-lg shrink-0 bg-rose-500/20 text-rose-300';
+    }
+
+    badgeEl.textContent = actualApplied >= 0 ? `+${actualApplied}` : `${actualApplied}`;
+    textEl.textContent = chosen.feedback;
+
+    if (triggeredNotes.length > 0) {
+      itemLogEl.classList.remove('hidden');
+      itemLogEl.textContent = `神器效果：${triggeredNotes.join('；')}`;
+    } else {
+      itemLogEl.classList.add('hidden');
+    }
+
+    tripState.logs.push(
+      `[${node.station}] ${tripState.currentEvent.title} → ${actualApplied >= 0 ? `+${actualApplied}` : actualApplied}（耐力 ${tripState.hp}）`
+    );
+
+    const nextBtn = document.getElementById('nextStationBtn');
+    nextBtn.disabled = false;
+    if (tripState.hp < -5) {
+      nextBtn.textContent = '精神耐力跌破 -5，查看淘汰結算 ➔';
+    } else if (tripState.currentIndex >= tripState.totalSteps) {
+      nextBtn.textContent = '抵達終點站，查看成績結算 ➔';
+    } else {
+      nextBtn.textContent = '前往下一站 ➔';
+    }
+  } catch (err) {
+    const nextBtn = document.getElementById('nextStationBtn');
+    if (nextBtn) {
+      nextBtn.disabled = false;
+      document.getElementById('outcomePanel').classList.remove('hidden');
+    }
+  }
+}
+
+function proceedNextStep() {
+  if (tripState.hp < -5 || tripState.currentIndex >= tripState.totalSteps || tripState.currentIndex >= tripState.route.length - 1) {
+    finishJourney();
+    return;
+  }
+  tripState.currentIndex += 1;
+  playTone(520, 0.08, 'sine');
+  loadStepEvent();
+}
+
+function finishJourney() {
+  document.getElementById('journeyScreen').classList.add('hidden');
+  document.getElementById('resultScreen').classList.remove('hidden');
+
+  const res = evaluateTripReward(tripState.hp, tripState.maxHp);
+  if (res.coins > 0) {
+    playerState.coins += res.coins;
+    saveGame();
+    updateTopBarUI();
+    playTone(880, 0.2, 'triangle');
+  } else {
+    playTone(180, 0.3, 'sawtooth');
+  }
+
+  const startSt = tripState.route[0] ? tripState.route[0].station : '起點';
+  const endSt = tripState.route[tripState.route.length - 1] ? tripState.route[tripState.route.length - 1].station : '終點';
+
+  const tagEl = document.getElementById('resultStatusTag');
+  if (res.survived) {
+    tagEl.textContent = '順利出站通關';
+    tagEl.className = 'inline-block px-3 py-1 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+  } else {
+    tagEl.textContent = tripState.hp < -5 ? '精神崩潰淘汰' : '耐力不足未過關';
+    tagEl.className = 'inline-block px-3 py-1 rounded-full text-xs font-black bg-rose-500/20 text-rose-300 border border-rose-500/40';
+  }
+
+  document.getElementById('resultRank').textContent = res.rank;
+  document.getElementById('resultTitle').textContent = res.title;
+  document.getElementById('resultSubtitle').textContent = `從 ${startSt} 到 ${endSt}（共 ${tripState.totalSteps} 站，耐力上限 ${tripState.maxHp}）`;
+  document.getElementById('resultHpSummary').textContent = `${tripState.hp} / ${tripState.maxHp}`;
+  document.getElementById('resultDiffSummary').textContent = `${res.diff} 點`;
+  document.getElementById('resultCoinsEarned').textContent = `+${res.coins} 🪙`;
+
+  document.getElementById('rewardBreakdownBox').innerHTML = `
+    <div>• 站數上限規則：${tripState.totalSteps} 站 → 上限 <strong>${tripState.maxHp}</strong> 點（階層加成 <strong>+${res.tierBonus}</strong> 金幣）</div>
+    <div>• 結算條件：抵達終點時耐力須 <strong>&gt; 0</strong>（崩潰線為 <strong>-5</strong>）；依「距離上限差距」判定 S（差2）、SS（差1）、S/SS/SSS 基礎獎勵 1/2/3 + 階層加成。</div>
+  `;
+
+  const logList = document.getElementById('journeyLogList');
+  logList.innerHTML = '';
+  tripState.logs.forEach(line => {
+    logList.innerHTML += `<div class="bg-slate-950/80 border border-slate-800/80 rounded-lg px-3 py-2 text-slate-300">${line}</div>`;
+  });
+}
+
+function resetToSetup() {
+  document.getElementById('resultScreen').classList.add('hidden');
+  document.getElementById('journeyScreen').classList.add('hidden');
+  document.getElementById('setupScreen').classList.remove('hidden');
+  renderEquipmentUI();
+  updateRoutePreview();
+}
+
+function openGachaModal() {
+  document.getElementById('gachaModal').classList.remove('hidden');
+  document.getElementById('gachaModal').classList.add('flex');
+  renderGachaModalUI();
+}
+
+function closeGachaModal() {
+  document.getElementById('gachaModal').classList.add('hidden');
+  document.getElementById('gachaModal').classList.remove('flex');
+  renderEquipmentUI();
+}
+
+function renderGachaModalUI() {
+  document.getElementById('modalCoinCount').textContent = playerState.coins;
+  const pullBtn = document.getElementById('pullGachaBtn');
+  pullBtn.disabled = playerState.coins < 1;
+  pullBtn.className = playerState.coins < 1
+    ? 'px-8 py-3 rounded-xl bg-slate-800 text-slate-500 font-black text-sm cursor-not-allowed'
+    : 'px-8 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black text-sm shadow-lg transition';
+
+  const grid = document.getElementById('gachaCatalogGrid');
+  grid.innerHTML = '';
+  GACHA_ITEMS.forEach(item => {
+    const owned = playerState.ownedItems.includes(item.id);
+    const rarityColor =
+      item.rarity === 'SSR' ? 'text-amber-300 border-amber-500/40 bg-amber-500/10' :
+      item.rarity === 'SR' ? 'text-purple-300 border-purple-500/40 bg-purple-500/10' :
+      item.rarity === 'R' ? 'text-cyan-300 border-cyan-500/40 bg-cyan-500/10' :
+      'text-slate-300 border-slate-700 bg-slate-800/50';
+
+    grid.innerHTML += `
+      <div class="p-3 rounded-xl border ${owned ? 'bg-slate-950 border-slate-700' : 'bg-slate-950/40 border-slate-800/60 opacity-60'} flex items-start gap-2.5">
+        <span class="text-2xl shrink-0">${item.icon}</span>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center justify-between gap-1">
+            <span class="text-xs font-bold text-white truncate">${item.name}</span>
+            <span class="text-[10px] font-black px-1.5 py-0.5 rounded border ${rarityColor}">${item.rarity}</span>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-0.5 leading-snug">${item.desc}</p>
+          <div class="text-[10px] font-bold mt-1 ${owned ? 'text-emerald-400' : 'text-slate-500'}">${owned ? '✓ 已擁有' : '未獲得'}</div>
+        </div>
+      </div>
+    `;
+  });
+}
+
+function pullGacha() {
+  if (playerState.coins < 1) return;
+  playerState.coins -= 1;
+
+  const pool = [];
+  GACHA_ITEMS.forEach(item => {
+    const weight = item.rarity === 'SSR' ? 2 : item.rarity === 'SR' ? 4 : item.rarity === 'R' ? 7 : 10;
+    for (let i = 0; i < weight; i++) pool.push(item);
+  });
+  const picked = pool[Math.floor(Math.random() * pool.length)];
+
+  const resBox = document.getElementById('gachaResultDisplay');
+  const isDup = playerState.ownedItems.includes(picked.id);
+
+  if (!isDup) {
+    playerState.ownedItems.push(picked.id);
+    if (playerState.equippedItems.length < 3) {
+      playerState.equippedItems.push(picked.id);
+    }
+    playTone(987, 0.18, 'triangle');
+    resBox.innerHTML = `
+      <div class="text-2xl">${picked.icon} <strong class="text-white text-base">${picked.name}</strong> <span class="text-xs px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-black">${picked.rarity}</span></div>
+      <p class="text-xs text-emerald-300 mt-1">獲得全新通勤神器！${picked.desc}</p>
+    `;
+  } else {
+    playerState.halfCoinRemainder += 1;
+    let refundText = '重複擁有，累積 0.5 枚金幣補償（再 1 次重複即退還 1 金幣）';
+    if (playerState.halfCoinRemainder >= 2) {
+      playerState.halfCoinRemainder = 0;
+      playerState.coins += 1;
+      refundText = '重複擁有且集滿兩次補償，退還 +1 枚悠遊金幣！';
+    }
+    playTone(520, 0.12, 'sine');
+    resBox.innerHTML = `
+      <div class="text-xl">${picked.icon} <strong class="text-slate-200 text-sm">${picked.name}（重複）</strong></div>
+      <p class="text-xs text-amber-300 mt-1">${refundText}</p>
+    `;
+  }
+
+  saveGame();
+  updateTopBarUI();
+  renderGachaModalUI();
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  loadSave();
+  updateTopBarUI();
+  initLineSelects();
+  renderEquipmentUI();
+});
+</script>
+</body>
+</html>
